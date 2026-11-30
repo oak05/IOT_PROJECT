@@ -1,0 +1,8 @@
+.DS_Store
+/.venv/
+__pycache__/
+*.py[cod]
+/eval/results/
+/vision/gesture_recognizer.task
+/vision/gesture_recognizer.task.download
+/Gojo.mov
