@@ -55,6 +55,10 @@ def read_lux():
     hi, lo = list(msg)
     return round(((hi << 8) | lo) / 1.2, 1)
 
+def read_sensors():
+    """รูปแบบที่ vision.controller --sensor-module ต้องการ"""
+    return {"pir": read_pir(), "lux": read_lux()}
+
 if __name__ == "__main__":
     print(f"PIR fake={PIR_IS_FAKE}  LUX fake={LUX_IS_FAKE}")
     while True:

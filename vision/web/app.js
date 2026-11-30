@@ -109,6 +109,22 @@ function displayCommand(command, speed, steer) {
   simulator.setControl(speed, steer);
 }
 
+const mqttModes = { stop: "STOP", reverse: "REVERSE" };
+
+// With an MQTT broker the car obeys car/cmd from controller.py, like the real ESP32.
+function applyCarCommand(current, { mode, v, steer }) {
+  if (!clipOverlay.hidden) return;
+  const command = mqttModes[mode] ?? (steer < 0 ? "LEFT" : steer > 0 ? "RIGHT" : "FORWARD");
+  displayCommand(command, v, steer);
+  element("sim-command").textContent = `MQTT ${current.mqtt} · ` + element("sim-command").textContent;
+}
+
+function sendTelemetry(current) {
+  const socket = current.socket;
+  if (session !== current || socket?.readyState !== WebSocket.OPEN) return;
+  socket.send(JSON.stringify({ telemetry: simulator.sensorReading() }));
+}
+
 function displayAxis(axis, wheel = false) {
   const { width, height } = overlay;
   overlayContext.clearRect(0, 0, width, height);
@@ -235,6 +251,7 @@ function finish(current, error = "") {
   session = null;
   clearTimeout(current.frameTimer);
   clearTimeout(current.responseTimer);
+  clearInterval(current.telemetryTimer);
   current.socket?.close();
   current.stream?.getTracks().forEach((track) => track.stop());
   video.srcObject = null;
@@ -275,8 +292,8 @@ function showReading(current, reading) {
   current.readings.push(now);
   const times = current.readings;
   const fps = times.length > 1 ? 1000 * (times.length - 1) / (now - times[0]) : null;
-  if (clipOverlay.hidden) displayCommand(reading.command, reading.speed, reading.steer);
-  else displayCommand("STOP", 0, 0);
+  if (!clipOverlay.hidden) displayCommand("STOP", 0, 0);
+  else if (!current.mqtt) displayCommand(reading.command, reading.speed, reading.steer);
   displayAxis(reading.axis, current.mode === "wheel");
   element("gesture-label").textContent = gestureLabels[reading.label] ?? reading.label;
   element("gesture-direction").textContent = fingerDirections[reading.direction]
@@ -312,8 +329,15 @@ function connect(current) {
     if (session !== current || current.socket !== socket) return;
     clearTimeout(current.responseTimer);
     const reading = JSON.parse(data);
+    if (reading.cmd) {
+      if (current.mqtt) applyCarCommand(current, reading.cmd);
+      return;
+    }
     if (reading.ready) {
       current.ready = true;
+      current.mqtt = reading.mqtt ?? null;
+      clearInterval(current.telemetryTimer);
+      if (current.mqtt) current.telemetryTimer = setInterval(() => sendTelemetry(current), 200);
       setCameraState("live");
       current.sentAt = performance.now();
       sendFrame(current);
