@@ -1,0 +1,346 @@
+"""Preview hand-to-command mapping on a mirrored webcam feed."""
+
+import argparse
+import math
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Optional
+
+import cv2
+import mediapipe as mp
+import numpy as np
+
+if __package__:
+    from .gesture_control import Axis, CONTROL_MODES, HandPose, PreviewController, VEHICLES
+else:
+    from gesture_control import Axis, CONTROL_MODES, HandPose, PreviewController, VEHICLES
+
+
+MIN_HANDEDNESS_SCORE = 0.80
+STRAIGHT_DEGREES = 15.0
+FULL_STEER_DEGREES = 55.0
+WHEEL_STRAIGHT_DEGREES = 10.0
+WHEEL_FULL_STEER_DEGREES = 44.0
+WINDOW = "Gesture car | Camera test"
+MODEL_PATH = Path(__file__).with_name("gesture_recognizer.task")
+
+
+@dataclass(frozen=True)
+class GestureReading:
+    command: str
+    speed: float
+    steer: float
+    label: str
+    direction: Optional[str]
+    matched_frames: int
+    axis: Optional[Axis]
+    hand_angle_deg: Optional[float]
+
+
+def finger_shape(hand, base):
+    joints = hand[base:base + 4]
+    length = np.linalg.norm(np.diff(joints, axis=0), axis=1).sum()
+    wrist_to_base = np.linalg.norm(joints[0] - hand[0])
+    straightness = np.linalg.norm(joints[-1] - joints[0]) / max(length, 1e-6)
+    reach = np.linalg.norm(joints[-1] - hand[0]) / max(wrist_to_base, 1e-6)
+    return straightness, reach
+
+
+def finger_vectors(hand):
+    return hand[[8, 12]] - hand[[5, 9]]
+
+
+def point_array(landmarks):
+    return np.array([(point.x, point.y, point.z) for point in landmarks])
+
+
+def point_direction(vectors):
+    direction = vectors.mean(axis=0)
+    return direction / max(np.linalg.norm(direction), 1e-6)
+
+
+def steered_pose(label, axis, angle, straight, full_steer, direction=None):
+    if angle is None:
+        return HandPose(label, direction, axis)
+    proportional = (abs(angle) - straight) / (full_steer - straight)
+    steer = math.copysign(min(proportional, 1.0), angle) if proportional > 0 else 0.0
+    if direction is None:
+        direction = "left" if steer < 0 else "right" if steer > 0 else "up"
+    return HandPose(label, direction, axis, angle, steer)
+
+
+def read_hand_angle(image, world):
+    world_vectors = finger_vectors(world)
+    world_lengths = np.linalg.norm(world_vectors, axis=1)
+    if min(world_lengths) < 1e-6:
+        return None
+    if np.dot(*world_vectors) / np.prod(world_lengths) < 0.72:
+        return None
+
+    x, y, z = point_direction(finger_vectors(image))
+    if abs(z) > 0.60:
+        return None
+    angle = math.degrees(math.atan2(x, -y))
+    return angle if abs(angle) <= 100 else None
+
+
+def is_open_hand(world, fingers):
+    if not all(straightness >= 0.78 and reach >= 1.30 for straightness, reach in fingers):
+        return False
+    thumb_straightness, _ = finger_shape(world, 1)
+    palm_width = np.linalg.norm(world[5] - world[17])
+    thumb_gap = np.linalg.norm(world[4] - world[5])
+    return thumb_straightness >= 0.80 and thumb_gap >= 0.35 * palm_width
+
+
+def facing_component(points):
+    normal = np.cross(points[5] - points[0], points[17] - points[0])
+    return normal[2] / max(np.linalg.norm(normal), 1e-6)
+
+
+def open_hand_pose(image, world, handedness, scale):
+    if not handedness:
+        return HandPose("Open hand")
+    hand = handedness[0]
+    if hand.category_name not in {"Left", "Right"} or hand.score < MIN_HANDEDNESS_SCORE:
+        return HandPose("Open hand")
+
+    facing = facing_component(image * scale)
+    if abs(facing) < 0.68 or abs(facing_component(world)) < 0.55:
+        return HandPose("Open hand")
+    # The projected wrist/index/pinky winding reverses across hand sides.
+    # Use image coordinates for its sign and world landmarks to reject side views.
+    back_visible = (facing > 0) == (hand.category_name == "Right")
+    if not back_visible:
+        return HandPose("Palm facing camera")
+    base, tip = (tuple(map(float, point[:2])) for point in image[[5, 17]])
+    return HandPose("Back of hand", "back_of_hand", (base, tip))
+
+
+def two_fingers_extended(fingers):
+    pointing, folded = fingers[:2], fingers[2:]
+    if not all(straightness >= 0.84 and reach >= 1.25 for straightness, reach in pointing):
+        return False
+    shorter = min(reach for _, reach in pointing)
+    return all(reach <= max(1.18, 0.82 * shorter) or straightness <= 0.80
+               for straightness, reach in folded)
+
+
+def detect_pose(result, scale):
+    if not result.hand_landmarks:
+        return HandPose("No hand")
+    if len(result.hand_landmarks) > 1:
+        return HandPose("Multiple hands")
+    if not result.hand_world_landmarks:
+        return HandPose("Unrecognized")
+
+    image = point_array(result.hand_landmarks[0])
+    world = point_array(result.hand_world_landmarks[0])
+    fingers = [finger_shape(world, base) for base in (5, 9, 13, 17)]
+    if is_open_hand(world, fingers):
+        handedness = result.handedness[0] if result.handedness else []
+        pose = open_hand_pose(image, world, handedness, scale)
+        if pose.direction != "back_of_hand":
+            return pose
+        fingertips = image[[8, 12], :2].mean(axis=0)
+        wrist = image[0, :2]
+        dx, dy = (fingertips - wrist) * scale[:2]
+        angle = math.degrees(math.atan2(dx, -dy))
+        return steered_pose(pose.label, (tuple(map(float, wrist)), tuple(map(float, fingertips))),
+                            angle if abs(angle) <= 95 else None,
+                            STRAIGHT_DEGREES, FULL_STEER_DEGREES, "back_of_hand")
+    if all(reach <= 1.12 for _, reach in fingers):
+        return HandPose("Closed_Fist")
+    if not two_fingers_extended(fingers):
+        return HandPose("Unrecognized")
+
+    angle = read_hand_angle(image * scale, world)
+    base = tuple(map(float, image[[5, 9], :2].mean(axis=0)))
+    tip = tuple(map(float, image[[8, 12], :2].mean(axis=0)))
+    return steered_pose("Two fingers", (base, tip), angle, STRAIGHT_DEGREES, FULL_STEER_DEGREES)
+
+
+def thumb_extended(image, world, scale):
+    fingers = [finger_shape(world, base) for base in (5, 9, 13, 17)]
+    if not all(reach <= 1.17 for _, reach in fingers) or finger_shape(world, 1)[0] < 0.85:
+        return False
+
+    points = (image * scale)[:, :2]
+    thumb = points[4] - points[2]
+    length = np.linalg.norm(thumb)
+    palm_length = np.linalg.norm(points[9] - points[0])
+    if length < 0.5 * palm_length or min(length, palm_length) < 1e-6:
+        return False
+
+    direction = thumb / length
+    # A tucked thumb can look raised in a close-up. Require it to project past the knuckles.
+    clearance = points[4] @ direction - np.max(points[5:] @ direction)
+    return direction[1] < -0.29 and clearance >= 0.40 * palm_length
+
+
+def is_gojo_pose(result, scale):
+    if not result.hand_world_landmarks:
+        return False
+    world = point_array(result.hand_world_landmarks[0])
+    if not two_fingers_extended([finger_shape(world, base) for base in (5, 9, 13, 17)]):
+        return False
+
+    hand = point_array(result.hand_landmarks[0]) * scale
+    angle = read_hand_angle(hand, world)
+    if angle is None or abs(angle) > 24:
+        return False
+
+    projected = finger_vectors(hand)[:, :2]
+    lengths = np.linalg.norm(projected, axis=1)
+    if min(lengths) < 1e-6 or np.dot(*projected) / np.prod(lengths) < 0.91:
+        return False
+    # The reference fingers overlap from the camera's view. Reject a wide V sign.
+    tip_gap = np.linalg.norm(hand[8, :2] - hand[12, :2])
+    return tip_gap <= 0.30 * lengths.mean()
+
+
+def detect_wheel_pose(result, scale):
+    hands = result.hand_landmarks
+    if not hands:
+        return HandPose("No hand")
+    if len(hands) == 1:
+        return HandPose("Gojo pose" if is_gojo_pose(result, scale) else "One hand")
+    if len(result.hand_world_landmarks) < 2:
+        return HandPose("Wheel waiting")
+
+    images = [point_array(hand) for hand in hands]
+    worlds = [point_array(hand) for hand in result.hand_world_landmarks]
+    grips = sorted(image[[0, 9], :2].mean(axis=0).tolist() for image in images)
+    left, right = grips
+    spread = right[0] - left[0]
+    if spread < 0.17:
+        return HandPose("Wheel too close")
+    angle = math.degrees(math.atan2(right[1] - left[1], spread * scale[0]))
+    if abs(angle) > 65:
+        return HandPose("Wheel waiting")
+
+    if all(thumb_extended(image, world, scale) for image, world in zip(images, worlds)):
+        return steered_pose("Wheel grip", (tuple(left), tuple(right)), angle,
+                            WHEEL_STRAIGHT_DEGREES, WHEEL_FULL_STEER_DEGREES)
+
+    if len(result.handedness) == 2 and all(
+        is_open_hand(world, [finger_shape(world, base) for base in (5, 9, 13, 17)])
+        and open_hand_pose(image, world, handedness, scale).direction == "back_of_hand"
+        for image, world, handedness in zip(images, worlds, result.handedness)
+    ):
+        return steered_pose("Both backs of hands", (tuple(left), tuple(right)), angle,
+                            WHEEL_STRAIGHT_DEGREES, WHEEL_FULL_STEER_DEGREES, "back_of_hand")
+    return HandPose("Wheel waiting")
+
+
+class GestureTracker:
+    def __init__(self, model_path, mode="gesture", vehicle="tuktuk"):
+        options = mp.tasks.vision.GestureRecognizerOptions(
+            base_options=mp.tasks.BaseOptions(model_asset_path=str(model_path)),
+            # Detect each frame independently and debounce the command separately.
+            running_mode=mp.tasks.vision.RunningMode.IMAGE,
+            num_hands=2,
+        )
+        self.recognizer = mp.tasks.vision.GestureRecognizer.create_from_options(options)
+        self.controller = PreviewController(vehicle)
+        self.detect = detect_wheel_pose if mode == "wheel" else detect_pose
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        self.recognizer.close()
+
+    def observe(self, mirrored_frame):
+        rgb = cv2.cvtColor(mirrored_frame, cv2.COLOR_BGR2RGB)
+        image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
+        result = self.recognizer.recognize(image)
+        height, width = mirrored_frame.shape[:2]
+        # Image-space Z uses roughly the scale of X. Convert all axes to image-height units.
+        scale = (width / height, 1, width / height)
+        return self.detect(result, scale), result.hand_landmarks, scale[0]
+
+    def read(self, mirrored_frame):
+        pose, _, _ = self.observe(mirrored_frame)
+        command, speed, steer = self.controller.update(pose)
+        return GestureReading(command, speed, steer, pose.label, pose.direction,
+                              self.controller.frames, pose.axis, pose.hand_angle_deg)
+
+
+def annotate_hand(frame, axis):
+    if axis is None:
+        return
+    base, tip = axis
+    height, width = frame.shape[:2]
+    start = (round(base[0] * width), round(base[1] * height))
+    end = (round(tip[0] * width), round(tip[1] * height))
+    cv2.arrowedLine(frame, start, end, (100, 235, 255), 3, cv2.LINE_AA, tipLength=0.25)
+
+
+def draw_status(frame, reading, fps):
+    height, width = frame.shape[:2]
+    cv2.rectangle(frame, (0, 0), (width, 90), (26, 27, 30), cv2.FILLED)
+    cv2.rectangle(frame, (0, height - 30), (width, height), (26, 27, 30), cv2.FILLED)
+    text_color = (237, 242, 247)
+    command_color = (115, 140, 255) if reading.command == "STOP" else (165, 238, 115)
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    cv2.putText(frame, reading.command, (15, 46), font, 1.35, command_color, 3, cv2.LINE_AA)
+    cv2.putText(frame, f"speed {reading.speed:+.2f}   steer {reading.steer:+.2f}", (15, 75), font,
+                0.58, text_color, 1, cv2.LINE_AA)
+    angle = f"{reading.hand_angle_deg:+.0f} deg" if reading.hand_angle_deg is not None else "-"
+    detail = f"{reading.label} | hand {angle} | {fps:.1f} FPS"
+    cv2.putText(frame, detail, (12, height - 9), font, 0.50, text_color, 1, cv2.LINE_AA)
+    cv2.putText(frame, "Q: quit", (width - 85, height - 9), font, 0.50, text_color, 1,
+                cv2.LINE_AA)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--camera", type=int, default=0, help="OpenCV camera index (default 0)")
+    parser.add_argument("--model", type=Path, default=MODEL_PATH, help="Path to the .task model")
+    parser.add_argument("--mode", choices=sorted(CONTROL_MODES), default="gesture")
+    parser.add_argument("--vehicle", choices=sorted(VEHICLES), default="tuktuk")
+    args = parser.parse_args()
+
+    if not args.model.is_file():
+        parser.exit(1, f"Gesture model not found: {args.model}\n")
+
+    cap = cv2.VideoCapture(args.camera)
+    try:
+        if not cap.isOpened():
+            parser.exit(1, "Cannot open the camera. Check macOS Camera permission and camera index.\n")
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
+
+        frames = 0
+        with GestureTracker(args.model, args.mode, args.vehicle) as tracker:
+            cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL)
+            cv2.resizeWindow(WINDOW, 640, 480)
+            started = time.monotonic()
+            while True:
+                ok, frame = cap.read()
+                if not ok:
+                    parser.exit(1, "Camera stopped returning frames.\n")
+
+                frame = cv2.flip(frame, 1)
+                reading = tracker.read(frame)
+                annotate_hand(frame, reading.axis)
+
+                frames += 1
+                fps = frames / max(time.monotonic() - started, 0.001)
+                draw_status(frame, reading, fps)
+                cv2.imshow(WINDOW, frame)
+                if frames == 1:
+                    print("Camera preview is running. Press Q or Esc in the preview to close.", flush=True)
+                if (cv2.waitKey(1) & 0xFF) in (ord("q"), 27):
+                    break
+                if cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:
+                    break
+    finally:
+        cap.release()
+        cv2.destroyAllWindows()
+
+
+if __name__ == "__main__":
+    main()
