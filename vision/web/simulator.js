@@ -374,6 +374,16 @@ export class DrivingSimulator {
     this.input = { speed, steer, time: performance.now() };
   }
 
+  // What the ESP32 would report: clear distance ahead (front ultrasonic) and the brake state.
+  sensorReading() {
+    const fx = Math.sin(this.heading);
+    const fy = -Math.cos(this.heading);
+    let dist = 0;
+    while (dist < 4 && !checkPosition(this.x + fx * dist, this.y + fy * dist, this.heading, 1,
+      this.pedestrians, 0)) dist += .05;
+    return { dist_cm: Math.round(Math.min(dist, 4) * 100), state: this.state };
+  }
+
   setSpaceTheme(active) {
     this.spaceTheme = active;
     this.dirty = true;

@@ -46,7 +46,13 @@
             <strong id="command-name">หยุด</strong>
             <span id="command-code">STOP</span>
           </div>
-          <div class="race-speed">
+          <div class="real-car" id="real-car" hidden aria-live="polite">
+            <span>รถจริง <b id="real-state">—</b> <em id="real-alert"></em></span>
+            <strong><output id="real-dist">—</output> <small>cm</small></strong>
+            <small id="real-drive">—</small>
+            <small>mode <b id="real-mode">—</b> · tilt <b id="real-tilt">—</b></small>
+          </div>
+          <div class="race-speed" id="sim-speed-box">
             <span>ความเร็วรถ</span>
             <strong><output id="sim-speed">0</output> <small>กม./ชม.</small></strong>
           </div>

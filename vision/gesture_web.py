@@ -2,6 +2,9 @@
 
 import argparse
 import asyncio
+import json
+import os
+import time
 import webbrowser
 from dataclasses import asdict
 from pathlib import Path
@@ -10,7 +13,8 @@ import cv2
 import numpy as np
 from aiohttp import WSMsgType, web
 
-from gesture_preview import CONTROL_MODES, MODEL_PATH, VEHICLES, GestureTracker
+from gesture_preview import CONTROL_MODES, MODEL_PATH, VEHICLES, GestureReading, GestureTracker
+from mqtt_control import epoch_ms
 
 
 WEB_ROOT = Path(__file__).with_name("web")
@@ -24,11 +28,12 @@ PAGE_FILES = {
 }
 
 
-def make_app(model_path, port, open_browser):
+def make_app(model_path, port, open_browser, mqtt_host=None, mqtt_port=1883, real_car=False):
     url = f"http://127.0.0.1:{port}"
     origins = {url, f"http://localhost:{port}"}
     app = web.Application()
     connections = set()
+    bridge = None
 
     async def show_page(request):
         return web.FileResponse(WEB_ROOT / PAGE_FILES[request.path])
@@ -46,10 +51,22 @@ def make_app(model_path, port, open_browser):
         socket = web.WebSocketResponse(max_msg_size=256 * 1024, compress=False)
         await socket.prepare(request)
         connections.add(socket)
+        lock, stream = (bridge.attach(socket) if bridge else (asyncio.Lock(), None))
+        seq = 0
         try:
             with GestureTracker(model_path, mode, vehicle) as tracker:
-                await socket.send_json({"ready": True})
+                async with lock:
+                    await socket.send_json({"ready": True, "mqtt": mqtt_host if bridge else None,
+                                           "real": bool(bridge and real_car)})
                 async for message in socket:
+                    if bridge and message.type == WSMsgType.TEXT:
+                        try:
+                            data = json.loads(message.data)
+                        except ValueError:
+                            data = None
+                        if isinstance(data, dict) and isinstance(data.get("telemetry"), dict):
+                            bridge.telemetry(data["telemetry"])
+                            continue
                     if message.type != WSMsgType.BINARY:
                         await socket.close(code=1003, message=b"Expected a JPEG frame")
                         break
@@ -60,14 +77,35 @@ def make_app(model_path, port, open_browser):
                     if frame is None or max(frame.shape[:2]) > 1024:
                         await socket.close(code=1007, message=b"Invalid frame size")
                         break
-                    await socket.send_json(asdict(tracker.read(frame)))
+                    t_cap, captured = epoch_ms(), time.monotonic()
+                    pose, hands, aspect = tracker.observe(frame)
+                    command, speed, steer = tracker.controller.update(pose)
+                    if bridge:
+                        seq += 1
+                        bridge.publish_gesture(stream, seq, t_cap, pose, hands, aspect, captured)
+                    reading = GestureReading(command, speed, steer, pose.label, pose.direction,
+                                             tracker.controller.frames, pose.axis, pose.hand_angle_deg)
+                    async with lock:
+                        await socket.send_json(asdict(reading))
         finally:
             connections.discard(socket)
+            if bridge:
+                bridge.end_stream(stream, seq)
+                bridge.detach(socket)
         return socket
 
     async def close_connections(_app):
         for socket in list(connections):
             await socket.close(code=1001, message=b"Server stopped")
+
+    async def start_bridge(_app):
+        nonlocal bridge
+        from sim_bridge import SimBridge
+        bridge = SimBridge(mqtt_host, mqtt_port, asyncio.get_running_loop(), real_car)
+
+    async def stop_bridge(_app):
+        if bridge:
+            bridge.close()
 
     async def launch_browser(_app):
         asyncio.get_running_loop().call_later(0.5, webbrowser.open, url)
@@ -75,6 +113,9 @@ def make_app(model_path, port, open_browser):
     app.add_routes([web.get(path, show_page) for path in PAGE_FILES])
     app.router.add_get("/frames", analyze)
     app.on_shutdown.append(close_connections)
+    if mqtt_host:
+        app.on_startup.append(start_bridge)
+        app.on_cleanup.append(stop_bridge)
     if open_browser:
         app.on_startup.append(launch_browser)
     return app
@@ -85,12 +126,19 @@ def main():
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--model", type=Path, default=MODEL_PATH)
     parser.add_argument("--open", action="store_true", help="Open the browser at startup")
+    parser.add_argument("--mqtt-host", default=os.environ.get("MQTT_HOST"),
+                        help="Broker for the vision/car MQTT bridge, e.g. pi.local (off when unset)")
+    parser.add_argument("--mqtt-port", type=int, default=int(os.environ.get("MQTT_PORT", "1883")))
+    parser.add_argument("--real-car", action="store_true",
+                        help="Drive the real ESP32: show its car/sensors and car/status, publish no simulated values")
     args = parser.parse_args()
+    if args.real_car and not args.mqtt_host:
+        parser.error("--real-car needs --mqtt-host")
     if not args.model.is_file():
         parser.error(f"Gesture model not found: {args.model}")
     if not 1 <= args.port <= 65535:
         parser.error("Port must be between 1 and 65535")
-    web.run_app(make_app(args.model, args.port, args.open), host="127.0.0.1", port=args.port,
+    web.run_app(make_app(args.model, args.port, args.open, args.mqtt_host, args.mqtt_port, args.real_car), host="127.0.0.1", port=args.port,
                 print=lambda message: print(message, flush=True))
 
 

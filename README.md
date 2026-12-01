@@ -52,6 +52,16 @@ python -m vision.mock_esp32
 
 ตัวรับจำลองจะแสดงค่าล้อหลังซ้ายและขวา รวมถึงสถานะ `WATCHDOG` หลังคำสั่งขาดประมาณ 300 ms การใช้กล้องผ่าน OpenCV บน Mac ครั้งแรกอาจต้องอนุญาต Camera ให้ Terminal หรือแอปที่รันคำสั่ง
 
+### ต่อหน้าจำลองเข้ากับ broker บน Pi (Windows)
+
+เมื่อเปิด `gesture_web.py` พร้อม `--mqtt-host` หน้าเว็บจะทำงานเหมือนทั้งระบบจริง เซิร์ฟเวอร์ส่งทุกเฟรมขึ้น `vision/gesture` (payload เดียวกับ `vision.py`) รถจำลองขับตาม `car/cmd` จาก `controller.py` แทนกติกาในเครื่อง ตอบ `car/ack` ทุกคำสั่ง ส่ง `car/sensors` 5 Hz (`dist_cm` คือระยะว่างด้านหน้าในสนามจำลอง สูงสุด 400) และ `car/status` (`brake` เป็น true ตอนรถจำลองเบรกเอง) พร้อม LWT `offline` ถ้าไม่ใส่ `--mqtt-host` หน้าเว็บทำงานแบบเดิม
+
+1. บน Pi controller รันเป็น systemd service `iotcar-controller` ([deploy/iotcar-controller.service](deploy/iotcar-controller.service)) และเริ่มเองตอนบูต ห้ามรัน controller ซ้ำด้วยมือ ใช้ `sudo systemctl status iotcar-controller`, `sudo systemctl restart iotcar-controller` และดู log ด้วย `journalctl -u iotcar-controller -f` (`vision/start_controller_pi.sh` จะ restart service ให้ถ้าติดตั้งแล้ว) ติดตั้งครั้งแรก: `sudo cp deploy/iotcar-controller.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now iotcar-controller` ค่า Mosquitto อยู่ที่ [deploy/mosquitto-lan.conf](deploy/mosquitto-lan.conf) (`/etc/mosquitto/conf.d/lan.conf`) และ dashboard Grafana export ไว้ที่ `dashboard/grafana_dashboard.json`
+2. บนโน้ตบุ๊ก Windows: `powershell -ExecutionPolicy Bypass -File vision\start_sim_mqtt.ps1` แล้วเปิด http://127.0.0.1:8765/ ใน Chrome หรือ Edge กด **เปิดกล้อง**
+3. ดูผลที่ Grafana http://pi.local:3000
+
+ใช้ตุ๊กตุ๊กเมื่อขับผ่าน MQTT เพราะ controller ใช้กติกาของตุ๊กตุ๊ก (เอียงมือ = หมุนอยู่กับที่ `v = 0`) ซึ่งรถสี่ล้อในหน้าจำลองจะไม่ขยับ
+
 ### ข้อตกลงสำหรับ A และ C
 
 - `car/cmd` ส่งที่ 15 Hz ด้วย QoS 0 แบบไม่ retain ฟิลด์คือ `seq`, `t_cap` (epoch milliseconds), `mode`, `v` และ `steer` รถตุ๊กตุ๊กใช้ `mode: "drive"` กับ `v: 0` เมื่อหมุนอยู่กับที่ `steer < 0` คือซ้าย `steer > 0` คือขวา A คำนวณล้อซ้าย `v + steer` และล้อขวา `v - steer` แล้วจำกัดให้อยู่ในช่วง −1 ถึง 1
