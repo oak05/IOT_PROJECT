@@ -318,6 +318,21 @@ export class DrivingSimulator {
     this.input = { speed, steer, time: performance.now() };
   }
 
+  // What the ESP32 would report: clear distance straight ahead (front ultrasonic, 4 m range) before the
+  // car reaches an obstacle, a pedestrian or the end of the road, and the brake state.
+  sensorReading() {
+    const dirX = Math.sin(this.heading);
+    const dirY = -Math.cos(this.heading);
+    let clear = 4;
+    for (const obstacle of obstacles) clear = Math.min(clear, sweepGap(obstacle, this.x, this.y, dirX, dirY));
+    for (const person of this.pedestrians) {
+      clear = Math.min(clear, sweepGap(walkingSpace(person), this.x, this.y, dirX, dirY));
+    }
+    let road = 0;
+    while (road < clear && isRoad(this.x + dirX * (HALF_LENGTH + road), this.y + dirY * (HALF_LENGTH + road))) road += .05;
+    return { dist_cm: Math.round(Math.min(clear, road) * 100), state: this.state };
+  }
+
   setSpaceTheme(active) {
     this.spaceTheme = active;
     this.dirty = true;

@@ -28,7 +28,7 @@ class Frame:
     motion: tuple
 
     def fresh(self, now):
-        return now - self.arrived < VISION_TIMEOUT
+        return now - self.arrived < vision_timeout
 
 
 def parse_pose(payload):
@@ -44,16 +44,32 @@ def parse_pose(payload):
     return HandPose("Unrecognized")
 
 
-class GestureStream:
-    """Apply the shared rules once per consecutive, fresh camera frame."""
+# Frames older than this mean STOP. Defaults to VISION_TIMEOUT; --vision-timeout-ms widens it
+# for a jittery Wi-Fi hop between the camera laptop and the Pi.
+vision_timeout = VISION_TIMEOUT
 
-    def __init__(self):
+# A late frame only restarts the 3-frame debounce after this long a gap. Shorter gaps
+# still send STOP while frames are missing (VISION_TIMEOUT); they just resume at once.
+DEBOUNCE_RESET_GAP = 0.500
+
+
+class GestureStream:
+    """Apply the shared rules once per consecutive, fresh camera frame.
+
+    hold: seconds a moving command survives one-off non-driving frames (a hand or thumb
+    briefly lost by the tracker). Closed_Fist always stops at once. 0 = no hold.
+    """
+
+    def __init__(self, hold=0.0):
         self.control = PreviewController()
         self.latest = None
+        self.hold = hold
+        self.last_drive = float("-inf")
 
     def reset(self):
         self.control.reset()
         self.latest = None
+        self.last_drive = float("-inf")
 
     def receive(self, payload, now):
         if not stamp_valid(payload) or not isinstance(payload.get("stream", ""), str):
@@ -65,12 +81,20 @@ class GestureStream:
         if previous and previous.stream == stream:
             if seq <= previous.seq:
                 return None
-            if not previous.fresh(now) or seq != previous.seq + 1:
+            if now - previous.arrived >= DEBOUNCE_RESET_GAP or seq != previous.seq + 1:
                 self.control.reset()
         else:
             self.control.reset()
 
-        motion = self.control.update(parse_pose(payload))
+        pose = parse_pose(payload)
+        driving_pose = pose.hand_angle_deg is not None or pose.direction is not None
+        if (not driving_pose and pose.label != "Closed_Fist" and previous and previous.stream == stream
+                and previous.motion != STOP and now - self.last_drive <= self.hold):
+            motion = previous.motion  # one-off dropout: keep going, keep the debounce state
+        else:
+            motion = self.control.update(pose)
+            if driving_pose and motion != STOP:
+                self.last_drive = now
         self.latest = Frame(seq, payload["t_cap"], stream, now, motion)
         return self.latest
 
@@ -135,6 +159,10 @@ def main():
     gate.add_argument("--test-armed", action="store_true", help="Use a simulated PIR on a test broker")
     gate.add_argument("--sensor-module", help="Import path of a module with read_sensors()")
     parser.add_argument("--log-rtt", action="store_true", help="Log one round trip per vision sequence")
+    parser.add_argument("--vision-timeout-ms", type=float, default=VISION_TIMEOUT * 1000,
+                        help="Send STOP when no camera frame arrived for this long")
+    parser.add_argument("--hold-ms", type=float, default=120,
+                        help="Keep moving through tracker dropouts this short (0 = stop on any non-drive frame)")
     args = parser.parse_args()
     if args.test_armed and args.host not in ("127.0.0.1", "localhost", "::1"):
         parser.error("Use --test-armed with a loopback broker.")
@@ -145,7 +173,9 @@ def main():
         except (ImportError, AttributeError) as error:
             parser.exit(1, f"Cannot load station sensors: {error}\n")
 
-    stream = GestureStream()
+    global vision_timeout
+    vision_timeout = args.vision_timeout_ms / 1000
+    stream = GestureStream(hold=args.hold_ms / 1000)
     lock = Lock()
     pending = {}
 

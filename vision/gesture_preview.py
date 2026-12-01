@@ -439,6 +439,10 @@ class GestureTracker:
 
     def read(self, mirrored_frame):
         pose, hands, _ = self.observe(mirrored_frame)
+        return self.reading(pose, hands)
+
+    def reading(self, pose, hands):
+        """What the UI shows for a pose from observe(). The web server also publishes that pose over MQTT."""
         command, speed, steer = self.command(pose, time.monotonic())
         points = tuple(tuple((round(point.x, 3), round(point.y, 3)) for point in hand) for hand in hands)
         return GestureReading(command, speed, steer, pose.label, pose.direction,

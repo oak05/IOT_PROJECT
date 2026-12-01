@@ -6,3 +6,7 @@ __pycache__/
 /vision/gesture_recognizer.task
 /vision/gesture_recognizer.task.download
 /Gojo.mov
+
+# firmware
+/firmware/esp32_car/include/secrets.h
+/firmware/esp32_car/.pio/

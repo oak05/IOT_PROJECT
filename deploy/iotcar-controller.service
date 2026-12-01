@@ -1,0 +1,16 @@
+[Unit]
+Description=IoT car gesture controller (vision/gesture -> car/cmd at 15 Hz)
+After=network-online.target mosquitto.service
+Wants=network-online.target mosquitto.service
+
+[Service]
+Type=simple
+User=admin
+WorkingDirectory=/home/admin/IOT_PROJECT
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 -u -m vision.controller --host 127.0.0.1 --sensor-module station.station_sensors --log-rtt --vision-timeout-ms 350 --hold-ms 120
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

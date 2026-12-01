@@ -113,7 +113,7 @@ function displayCommand(command, speed, steer) {
   simulator.setControl(speed, steer);
 }
 
-const handBones = [[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [9, 10, 11, 12], [13, 14, 15, 16],
+const handBones =[[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [9, 10, 11, 12], [13, 14, 15, 16],
   [0, 17, 18, 19, 20], [5, 9, 13, 17]];
 
 // Faint skeleton for every hand the tracker sees, so a rejected pose still shows the hand was found.
@@ -134,6 +134,45 @@ function displayHands(hands) {
       overlayContext.fill();
     }
   }
+}
+
+const mqttModes = { stop: "STOP", reverse: "REVERSE" };
+
+// With an MQTT broker the car obeys car/cmd from controller.py, like the real ESP32.
+function applyCarCommand(current, { mode, v, steer }) {
+  if (!clipOverlay.hidden) return;
+  const command = mqttModes[mode] ?? (steer < 0 ? "LEFT" : steer > 0 ? "RIGHT" : "FORWARD");
+  displayCommand(command, v, steer);
+  element("sim-command").textContent = `MQTT ${current.mqtt} · ` + element("sim-command").textContent;
+}
+
+// --real-car: values come from the ESP32 (car/sensors 5 Hz, car/status retained + LWT).
+let realCarSeen = 0;
+function showRealCar(topic, data) {
+  if (topic === "car/status") {
+    const online = data.state === "online";
+    element("real-state").textContent = online ? "online" : "offline";
+    element("real-car").dataset.online = online;
+  }
+  if (topic === "car/sensors" && data.scan_angle === undefined) {
+    realCarSeen = performance.now();
+    element("real-dist").textContent = typeof data.dist_cm === "number" ? data.dist_cm.toFixed(1) : "—";
+    element("real-drive").textContent = `v ${Number(data.v).toFixed(2)} · steer ${Number(data.steer).toFixed(2)}`;
+    element("real-mode").textContent = data.mode ?? "—";
+    element("real-tilt").textContent = typeof data.tilt === "number" ? data.tilt.toFixed(1) + "°" : "—";
+    const brake = Boolean(data.brake), crash = Boolean(data.crash);
+    element("real-alert").textContent = crash ? "CRASH" : brake ? "BRAKE" : "";
+    element("real-car").dataset.alert = crash || brake;
+  }
+}
+setInterval(() => {
+  if (realCarSeen && performance.now() - realCarSeen > 1500) element("real-dist").textContent = "—";
+}, 500);
+
+function sendTelemetry(current) {
+  const socket = current.socket;
+  if (session !== current || socket?.readyState !== WebSocket.OPEN) return;
+  socket.send(JSON.stringify({ telemetry: simulator.sensorReading() }));
 }
 
 // `spread` is the hand gap over the driver's neutral gap. The dashed ring marks neutral:
@@ -275,6 +314,7 @@ function finish(current, error = "") {
   session = null;
   clearTimeout(current.frameTimer);
   clearTimeout(current.responseTimer);
+  clearInterval(current.telemetryTimer);
   current.socket?.close();
   current.stream?.getTracks().forEach((track) => track.stop());
   video.srcObject = null;
@@ -316,7 +356,7 @@ function showReading(current, reading) {
   const times = current.readings;
   const fps = times.length > 1 ? 1000 * (times.length - 1) / (now - times[0]) : null;
   if (!clipOverlay.hidden) displayCommand("STOP", 0, 0);
-  else if (!keyTimer) displayCommand(reading.command, reading.speed, reading.steer);
+  else if (!keyTimer && !current.mqtt) displayCommand(reading.command, reading.speed, reading.steer);
   displayAxis(reading.axis, current.mode === "wheel", reading.hands ?? [], reading.spread_ratio);
   element("gesture-label").textContent = gestureLabels[reading.label] ?? reading.label;
   element("gesture-direction").textContent = fingerDirections[reading.direction]
@@ -352,8 +392,21 @@ function connect(current) {
     if (session !== current || current.socket !== socket) return;
     clearTimeout(current.responseTimer);
     const reading = JSON.parse(data);
+    if (reading.car) {
+      showRealCar(reading.topic, reading.car);
+      return;
+    }
+    if (reading.cmd) {
+      if (current.mqtt) applyCarCommand(current, reading.cmd);
+      return;
+    }
     if (reading.ready) {
       current.ready = true;
+      current.mqtt = reading.mqtt ?? null;
+      clearInterval(current.telemetryTimer);
+      if (current.mqtt && !reading.real) current.telemetryTimer = setInterval(() => sendTelemetry(current), 200);
+      element("real-car").hidden = !reading.real;
+      element("sim-speed-box").hidden = Boolean(reading.real);
       setCameraState("live");
       current.sentAt = performance.now();
       sendFrame(current);

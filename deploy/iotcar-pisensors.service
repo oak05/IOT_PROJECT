@@ -1,0 +1,16 @@
+[Unit]
+Description=IoT car Pi gateway sensors (switch -> car/horn, rotary encoder -> car/limit, pi/env)
+After=network-online.target mosquitto.service
+Wants=mosquitto.service
+
+[Service]
+Type=simple
+User=admin
+WorkingDirectory=/home/admin/IOT_PROJECT
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/home/admin/venv/bin/python /home/admin/IOT_PROJECT/station/pi_sensors.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

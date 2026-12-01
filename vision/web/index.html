@@ -48,6 +48,7 @@
           <option value="gesture">ท่ามือเดิม</option>
           <option value="wheel" selected>จับพวงมาลัย</option>
         </select>
+        <a class="page-link" href="http://127.0.0.1:8766/" target="_blank" rel="noopener" title="เปิดหน้าแชตในแท็บใหม่ ต้องรัน station/chat.py ไว้ก่อน">ถามข้อมูลรถ</a>
         <button id="reset-course" type="button" class="secondary">เริ่มสนามใหม่</button>
         <button id="space-close" type="button" class="secondary" hidden>ปิดธีมอวกาศ</button>
       </div>
@@ -88,7 +89,18 @@
               </dl>
             </section>
 
-            <div class="cluster">
+            <!-- With --real-car the readings come from the ESP32 and take the place of the simulated gauge. -->
+            <div class="real-car" id="real-car" hidden aria-live="polite">
+              <p class="real-head">รถจริง <b id="real-state">—</b> <em id="real-alert"></em></p>
+              <p class="real-dist"><output id="real-dist">—</output> <span>ซม. ถึงสิ่งกีดขวาง</span></p>
+              <dl>
+                <div><dt>คำสั่ง</dt><dd id="real-drive">—</dd></div>
+                <div><dt>โหมด</dt><dd id="real-mode">—</dd></div>
+                <div><dt>เอียง</dt><dd id="real-tilt">—</dd></div>
+              </dl>
+            </div>
+
+            <div class="cluster" id="sim-speed-box">
               <div class="steer" id="steer-dial" aria-hidden="true">
                 <svg viewBox="0 0 64 64">
                   <circle cx="32" cy="32" r="25"/>
