@@ -7,6 +7,9 @@ __pycache__/
 /vision/gesture_recognizer.task.download
 /Gojo.mov
 
+# keys for station/chat.py (GEMINI_API_KEY, INFLUX_URL)
+.env
+
 # firmware
 /firmware/esp32_car/include/secrets.h
 /firmware/esp32_car/.pio/

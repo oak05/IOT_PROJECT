@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import json
 import os
+import sys
 import time
 import webbrowser
 from dataclasses import asdict
@@ -13,8 +14,12 @@ import cv2
 import numpy as np
 from aiohttp import WSMsgType, web
 
-from gesture_preview import CONTROL_MODES, MODEL_PATH, VEHICLES, GestureReading, GestureTracker
-from mqtt_control import epoch_ms
+from gesture_preview import CONTROL_MODES, MODEL_PATH, VEHICLES, GestureTracker
+
+# The chat page lives with the Pi-side services in station/. Mounting it here puts it one tab away
+# from the simulator, on the same server.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "station"))
+from chat import add_chat_routes  # noqa: E402
 
 
 WEB_ROOT = Path(__file__).with_name("web")
@@ -23,8 +28,12 @@ PAGE_FILES = {
     "/style.css": "style.css",
     "/app.js": "app.js",
     "/simulator.js": "simulator.js",
+    "/world.js": "world.js",
     "/chase-view.js": "chase-view.js",
+    "/hud.js": "hud.js",
     "/media/gojo.mp4": "media/gojo.mp4",
+    **{f"/fonts/{font.name}": f"fonts/{font.name}"
+       for pattern in ("*.woff2", "*.css") for font in (WEB_ROOT / "fonts").glob(pattern)},
 }
 
 
@@ -77,14 +86,14 @@ def make_app(model_path, port, open_browser, mqtt_host=None, mqtt_port=1883, rea
                     if frame is None or max(frame.shape[:2]) > 1024:
                         await socket.close(code=1007, message=b"Invalid frame size")
                         break
-                    t_cap, captured = epoch_ms(), time.monotonic()
+                    # Epoch milliseconds, as mqtt_control.epoch_ms() gives. Importing that module needs
+                    # paho-mqtt, which the plain simulator (requirements-ui.txt) does not install.
+                    t_cap, captured = time.time_ns() // 1_000_000, time.monotonic()
                     pose, hands, aspect = tracker.observe(frame)
-                    command, speed, steer = tracker.controller.update(pose)
+                    reading = tracker.reading(pose, hands)
                     if bridge:
                         seq += 1
                         bridge.publish_gesture(stream, seq, t_cap, pose, hands, aspect, captured)
-                    reading = GestureReading(command, speed, steer, pose.label, pose.direction,
-                                             tracker.controller.frames, pose.axis, pose.hand_angle_deg)
                     async with lock:
                         await socket.send_json(asdict(reading))
         finally:
@@ -112,6 +121,7 @@ def make_app(model_path, port, open_browser, mqtt_host=None, mqtt_port=1883, rea
 
     app.add_routes([web.get(path, show_page) for path in PAGE_FILES])
     app.router.add_get("/frames", analyze)
+    add_chat_routes(app, beside_simulator=True)
     app.on_shutdown.append(close_connections)
     if mqtt_host:
         app.on_startup.append(start_bridge)

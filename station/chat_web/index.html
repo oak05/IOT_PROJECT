@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>โบก ถามข้อมูลรถ</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/fonts/fonts.css">
+  <link rel="stylesheet" href="/chat/chat.css">
+  <script type="module" src="/chat/chat.js"></script>
+</head>
+<!-- The simulator's server sets data-simulator to true; only then is there a simulator page to go back to. -->
+<body data-simulator="false">
+  <div class="page">
+    <header class="topbar">
+      <span class="brand" aria-hidden="true">โบก</span>
+      <div class="brand-title">
+        <h1>ถามข้อมูลรถ</h1>
+        <p>Gemini ตอบจากสถิติที่รถส่งขึ้น InfluxDB</p>
+      </div>
+      <nav class="page-tabs" aria-label="หน้า">
+        <a href="/">สนามจำลอง</a>
+        <a href="/chat/" aria-current="page">ถามข้อมูลรถ</a>
+      </nav>
+      <fieldset class="segments" id="window-switch">
+        <legend class="sr-only">ช่วงเวลาของข้อมูล</legend>
+        <label><input type="radio" name="window" value="5" autocomplete="off"><span>5 นาที</span></label>
+        <label><input type="radio" name="window" value="15" autocomplete="off" checked><span>15 นาที</span></label>
+        <label><input type="radio" name="window" value="60" autocomplete="off"><span>1 ชั่วโมง</span></label>
+      </fieldset>
+    </header>
+
+    <main class="workspace">
+      <section class="talk" aria-labelledby="talk-heading">
+        <h2 id="talk-heading" class="sr-only">บทสนทนา</h2>
+        <div class="talk-scroll" id="talk-scroll">
+          <article class="coach" id="coach" hidden>
+            <header>
+              <h3>รายงานโค้ชล่าสุด</h3>
+              <p id="coach-meta"></p>
+            </header>
+            <div id="coach-text" class="coach-text"></div>
+            <button type="button" id="coach-toggle" class="text-button" aria-expanded="false" aria-controls="coach-text" hidden>อ่านรายงานทั้งฉบับ</button>
+          </article>
+
+          <ol id="log" class="log" aria-live="polite"></ol>
+
+          <div id="starters" class="starters">
+            <p>ลองถามแบบนี้</p>
+            <ul>
+              <li><button type="button" class="text-button">เบรกอัตโนมัติทำงานกี่ครั้ง และเข้าใกล้สิ่งกีดขวางสุดกี่เซนติเมตร</button></li>
+              <li><button type="button" class="text-button">คำสั่งไปถึงรถช้าแค่ไหน และรถหลุดการเชื่อมต่อกี่ครั้ง</button></li>
+              <li><button type="button" class="text-button">รถเอียงหรือคว่ำบ้างไหม</button></li>
+              <li><button type="button" class="text-button">ควรปรับอะไรก่อนขับครั้งต่อไป</button></li>
+            </ul>
+          </div>
+        </div>
+
+        <form id="ask-form" class="ask-form">
+          <label class="sr-only" for="question">คำถามเกี่ยวกับการขับ</label>
+          <input id="question" type="text" maxlength="300" autocomplete="off" enterkeyhint="send" placeholder="ถามเรื่องการขับของรถ" required disabled>
+          <button type="submit" disabled>ถาม</button>
+        </form>
+        <p id="notice" class="notice" role="status" hidden></p>
+      </section>
+
+      <aside class="slip-column" aria-labelledby="slip-heading">
+        <div class="slip" id="slip" aria-busy="true">
+          <header class="slip-head">
+            <h2 id="slip-heading">ข้อมูลที่ใช้ตอบ</h2>
+            <p id="slip-meta">กำลังอ่านจาก InfluxDB ใช้เวลาราว 10 วินาที</p>
+          </header>
+          <div id="slip-body" class="slip-body"></div>
+          <p class="slip-foot" id="slip-foot">ตัวเลขชุดเดียวกับรายงานโค้ชและ Grafana</p>
+        </div>
+      </aside>
+    </main>
+  </div>
+</body>
+</html>
