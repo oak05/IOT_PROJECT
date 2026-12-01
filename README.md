@@ -28,6 +28,22 @@
 
 ในโหมดจับพวงมาลัย ชูนิ้วชี้กับนิ้วกลางชิดกันขึ้นด้วยมือเดียว พับนิ้วนางกับนิ้วก้อย แล้วค้าง 2 วินาทีเพื่อเปิดคลิป Gojo รถหยุดระหว่างเล่นคลิป เมื่อคลิปจบ ท้องฟ้าเปลี่ยนเป็นธีมอวกาศและคนเดินหยุดอยู่กับที่ กด **ปิดคลิป** เพื่อออกจากคลิป หรือกด **ปิดธีมอวกาศ** เพื่อให้คนกลับมาเดินต่อ ณ ตำแหน่งเดิม
 
+## ถามข้อมูลรถด้วย Gemini
+
+แถบขวาของหน้าเว็บมีสวิตช์ **ถามข้อมูลรถ** พิมพ์คำถามเป็นภาษาคน เช่น "เบรกอัตโนมัติไปกี่ครั้ง" เซิร์ฟเวอร์จะรวมข้อมูลสองส่วนแล้วส่งให้ Gemini ตอบ คือสถิติรอบที่ขับในหน้าเว็บ กับข้อมูล 15 นาทีล่าสุดที่รถส่งขึ้น InfluxDB บน Pi (`car/cmd`, `car/sensors`, `car/status`, `vision/gesture`, `station/env`) ซึ่งอ่านด้วย query ที่เขียนไว้ตายตัวใน `vision/car_chat.py`
+
+ตั้งค่าด้วยตัวแปร environment ก่อนเปิดเซิร์ฟเวอร์ ห้ามใส่ key หรือ token ลงในไฟล์ที่ commit
+
+```sh
+export GEMINI_API_KEY=...            # สร้างที่ Google AI Studio
+export INFLUX_URL=http://pi.local:8086
+export INFLUX_TOKEN=...              # token ที่อ่าน bucket car ได้
+export INFLUX_ORG=...
+./vision/open_gesture_ui.command
+```
+
+ถ้าไม่ตั้ง `INFLUX_*` แชตจะตอบจากรอบที่ขับในหน้าเว็บอย่างเดียว ค่าเริ่มต้นอื่นคือ `INFLUX_BUCKET=car` และ `GEMINI_MODEL=gemini-3.5-flash-lite` ถ้า key ใช้รุ่นนี้ไม่ได้ หน้าแชตจะแจ้งให้ตั้ง `GEMINI_MODEL` เป็นรุ่นอื่น
+
 ## ทดสอบส่วน B ผ่าน MQTT บน MacBook
 
 หลัง clone ให้รัน `./vision/open_gesture_ui.command` หนึ่งครั้งเพื่อสร้าง venv และดาวน์โหลดโมเดล MediaPipe ไปที่ `vision/gesture_recognizer.task` หากยังไม่มี Mosquitto ให้รัน `brew install mosquitto`

@@ -191,8 +191,15 @@
           </dl>
         </section>
 
-        <section class="guide" aria-labelledby="guide-heading">
-          <h2 id="guide-heading">ท่ามือที่ใช้</h2>
+        <div class="rail-pages">
+        <fieldset class="segments" id="rail-switch">
+          <legend class="sr-only">เนื้อหาในแถบข้าง</legend>
+          <label><input type="radio" name="rail" value="guide" autocomplete="off" checked><span>ท่ามือที่ใช้</span></label>
+          <label><input type="radio" name="rail" value="chat" autocomplete="off"><span>ถามข้อมูลรถ</span></label>
+        </fieldset>
+
+        <section class="guide" id="guide" aria-labelledby="guide-heading">
+          <h2 id="guide-heading" class="sr-only">ท่ามือที่ใช้</h2>
 
           <div id="gesture-instructions" hidden>
             <p id="gesture-vehicle-tip" class="guide-lead">ชูสองนิ้วให้ตรงเพื่อขับทางตรง เอียงมือเพื่อหมุนตุ๊กตุ๊ก ยิ่งเอียงมาก รถยิ่งหมุนเร็ว</p>
@@ -216,6 +223,23 @@
             </ul>
           </div>
         </section>
+
+        <section class="chat" id="chat" aria-labelledby="chat-heading" hidden>
+          <h2 id="chat-heading" class="sr-only">ถามข้อมูลรถ</h2>
+          <p id="chat-lead" class="guide-lead">Gemini ตอบจากรอบที่ขับในหน้านี้</p>
+          <ol id="chat-log" class="chat-log" aria-live="polite"></ol>
+          <ul id="chat-starters" class="chat-starters" aria-label="คำถามตัวอย่าง">
+            <li><button type="button" class="text-button">รอบนี้ขับไปกี่เมตร ใช้เวลาเท่าไหร่</button></li>
+            <li><button type="button" class="text-button">เบรกอัตโนมัติไปกี่ครั้ง</button></li>
+            <li><button type="button" class="text-button">ใช้คำสั่งไหนนานที่สุด</button></li>
+          </ul>
+          <form id="chat-form" class="chat-form">
+            <label class="sr-only" for="chat-question">คำถามเกี่ยวกับการขับ</label>
+            <input id="chat-question" type="text" maxlength="300" autocomplete="off" enterkeyhint="send" placeholder="ถามเรื่องการขับ" required>
+            <button type="submit">ถาม</button>
+          </form>
+        </section>
+        </div>
       </aside>
     </main>
   </div>

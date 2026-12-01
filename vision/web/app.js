@@ -1,5 +1,6 @@
 import { DrivingSimulator } from "./simulator.js";
 import { paintSpaceSky } from "./chase-view.js";
+import { attachChat } from "./chat.js";
 import { attachHud } from "./hud.js";
 
 const commands = {
@@ -74,6 +75,7 @@ const simulator = new DrivingSimulator(element("race-canvas"), element("mini-map
   }
 });
 attachHud(simulator);
+attachChat(simulator);
 
 element("reset-course").addEventListener("click", () => {
   closeClip(false);
