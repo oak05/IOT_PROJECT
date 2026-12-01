@@ -42,11 +42,14 @@ import report  # noqa: E402
 WEB_ROOT = Path(__file__).with_name("chat_web")
 FONT_ROOT = Path(__file__).resolve().parents[1] / "vision" / "web" / "fonts"
 PAGE_FILES = {
-    "/": WEB_ROOT / "index.html",
-    "/chat.css": WEB_ROOT / "chat.css",
-    "/chat.js": WEB_ROOT / "chat.js",
-    **{f"/fonts/{font.name}": font for pattern in ("*.woff2", "*.css") for font in FONT_ROOT.glob(pattern)},
+    "/chat/": WEB_ROOT / "index.html",
+    "/chat/chat.css": WEB_ROOT / "chat.css",
+    "/chat/chat.js": WEB_ROOT / "chat.js",
 }
+FONT_FILES = {f"/fonts/{font.name}": font for pattern in ("*.woff2", "*.css") for font in FONT_ROOT.glob(pattern)}
+SNAPSHOTS = web.AppKey("chat_snapshots", dict)
+LOADING = web.AppKey("chat_loading", dict)
+HTTP = web.AppKey("chat_http", ClientSession)
 WINDOWS = (5, 15, 60)            # ช่วงเวลา (นาที) ที่หน้าเว็บเลือกได้
 REFRESH_S = {5: 30, 15: 30, 60: 120}   # หน้าเว็บขอสถิติใหม่บ่อยแค่ไหน (ช่วงยาวอ่านหนักกว่า จึงห่างกว่า)
 ANSWER_MAX_AGE_S = 150           # คำถามตอบจากสถิติชุดที่แสดงอยู่ ถ้าเก่ากว่านี้จึงอ่านใหม่
@@ -129,15 +132,15 @@ def load(minutes):
 
 async def snapshot(app, minutes, max_age):
     """สถิติของช่วงเวลา: ใช้ชุดที่อ่านไว้ถ้ายังใหม่พอ และไม่อ่านซ้อนกันเมื่อมีคำขอพร้อมกัน"""
-    cached = app["snapshots"].get(minutes)
+    cached = app[SNAPSHOTS].get(minutes)
     if cached and time.time() * 1000 - cached["at_ms"] < max_age * 1000:
         return cached
-    task = app["loading"].get(minutes)
+    task = app[LOADING].get(minutes)
     if task is None:
-        task = app["loading"][minutes] = asyncio.create_task(asyncio.to_thread(load, minutes))
-        task.add_done_callback(lambda _task: app["loading"].pop(minutes, None))
-    app["snapshots"][minutes] = await asyncio.shield(task)
-    return app["snapshots"][minutes]
+        task = app[LOADING][minutes] = asyncio.create_task(asyncio.to_thread(load, minutes))
+        task.add_done_callback(lambda _task: app[LOADING].pop(minutes, None))
+    app[SNAPSHOTS][minutes] = await asyncio.shield(task)
+    return app[SNAPSHOTS][minutes]
 
 
 # ---------- Gemini ----------
@@ -184,17 +187,29 @@ async def ask_gemini(http, question, turns, data):
 
 
 # ---------- เว็บ ----------
-def make_app(open_url=None):
-    app = web.Application()
-    app["snapshots"], app["loading"] = {}, {}
+def add_chat_routes(app, beside_simulator=False):
+    """เพิ่มหน้าแชตที่ /chat/ และ API ที่ /chat/data กับ /chat/ask ให้ app
+
+    เซิร์ฟเวอร์ของหน้า Sim (vision/gesture_web.py) เรียกฟังก์ชันนี้ด้วย beside_simulator=True
+    หน้าแชตจึงแสดงแท็บกลับไปหน้า Sim ซึ่งอยู่ที่ / ของเซิร์ฟเวอร์เดียวกัน
+    """
+    app[SNAPSHOTS], app[LOADING] = {}, {}
 
     async def open_http(app):
-        app["http"] = ClientSession()
+        app[HTTP] = ClientSession()
         yield
-        await app["http"].close()
+        await app[HTTP].close()
 
     async def show_page(request):
-        return web.FileResponse(PAGE_FILES[request.path])
+        if request.path != "/chat/":
+            return web.FileResponse(PAGE_FILES[request.path])
+        page = PAGE_FILES["/chat/"].read_text(encoding="utf-8")
+        if beside_simulator:
+            page = page.replace('data-simulator="false"', 'data-simulator="true"')
+        return web.Response(text=page, content_type="text/html")
+
+    async def to_page(_request):
+        raise web.HTTPFound("/chat/")
 
     def window(text):
         try:
@@ -231,19 +246,35 @@ def make_app(open_url=None):
             return web.json_response({"error": "ยังไม่ได้ตั้ง GEMINI_API_KEY ให้เซิร์ฟเวอร์"}, status=503)
         try:
             found = await snapshot(request.app, minutes, ANSWER_MAX_AGE_S)
-            answer, model = await ask_gemini(request.app["http"], question, turns[-MAX_TURNS:],
+            answer, model = await ask_gemini(request.app[HTTP], question, turns[-MAX_TURNS:],
                                              {"stats": found["stats"], "coach_report": found["report"]})
         except ChatError as error:
             return web.json_response({"error": str(error)}, status=502)
         return web.json_response({"answer": answer, "model": model, "minutes": minutes, "at_ms": found["at_ms"]})
 
+    app.cleanup_ctx.append(open_http)
+    app.add_routes([web.get(path, show_page) for path in PAGE_FILES])
+    app.router.add_get("/chat", to_page)
+    app.router.add_get("/chat/data", data)
+    app.router.add_post("/chat/ask", ask)
+
+
+def make_app(open_url=None):
+    """เซิร์ฟเวอร์ที่มีแต่หน้าแชต: หน้าแรกพาไป /chat/ และเสิร์ฟฟอนต์เอง"""
+    app = web.Application()
+    add_chat_routes(app)
+
+    async def home(_request):
+        raise web.HTTPFound("/chat/")
+
+    async def show_font(request):
+        return web.FileResponse(FONT_FILES[request.path])
+
     async def launch_browser(_app):
         asyncio.get_running_loop().call_later(0.5, webbrowser.open, open_url)
 
-    app.cleanup_ctx.append(open_http)
-    app.add_routes([web.get(path, show_page) for path in PAGE_FILES])
-    app.router.add_get("/data", data)
-    app.router.add_post("/ask", ask)
+    app.router.add_get("/", home)
+    app.add_routes([web.get(path, show_font) for path in FONT_FILES])
     if open_url:
         app.on_startup.append(launch_browser)
     return app
@@ -255,7 +286,7 @@ def main():
     parser.add_argument("--host", default="127.0.0.1", help="ใช้ 0.0.0.0 เมื่อรันบน Pi ให้เครื่องอื่นเปิดได้")
     parser.add_argument("--open", action="store_true", help="เปิดเบราว์เซอร์ตอนเริ่ม")
     args = parser.parse_args()
-    url = f"http://127.0.0.1:{args.port}/"
+    url = f"http://127.0.0.1:{args.port}/chat/"
     if not os.getenv("GEMINI_API_KEY"):
         print("[chat] ยังไม่ได้ตั้ง GEMINI_API_KEY: หน้าเว็บจะแสดงสถิติได้ แต่ยังถามไม่ได้", flush=True)
     print(f"[chat] InfluxDB {report.INFLUX_URL} (org {report.INFLUX_ORG}, bucket {report.INFLUX_BUCKET})", flush=True)

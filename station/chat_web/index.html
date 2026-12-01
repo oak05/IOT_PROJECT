@@ -7,13 +7,18 @@
   <title>โบก ถามข้อมูลรถ</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/fonts/fonts.css">
-  <link rel="stylesheet" href="/chat.css">
-  <script type="module" src="/chat.js"></script>
+  <link rel="stylesheet" href="/chat/chat.css">
+  <script type="module" src="/chat/chat.js"></script>
 </head>
-<body>
+<!-- The simulator's server sets data-simulator to true; only then is there a simulator page to go back to. -->
+<body data-simulator="false">
   <div class="page">
     <header class="topbar">
       <span class="brand" aria-hidden="true">โบก</span>
+      <nav class="page-tabs" aria-label="หน้า">
+        <a href="/">สนามจำลอง</a>
+        <a href="/chat/" aria-current="page">ถามข้อมูลรถ</a>
+      </nav>
       <div class="brand-title">
         <h1>ถามข้อมูลรถ</h1>
         <p>ถามเรื่องการขับเป็นภาษาคน Gemini ตอบจากสถิติที่รถส่งขึ้น InfluxDB</p>

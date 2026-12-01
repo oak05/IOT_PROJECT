@@ -214,7 +214,7 @@ async function loadData() {
     slipMeta.textContent = `กำลังอ่าน ${WINDOW_NAMES[wanted]}ล่าสุดจาก InfluxDB ใช้เวลาราว ${wanted > 15 ? "15 ถึง 30" : "10"} วินาที`;
   }
   try {
-    const reply = await fetch(`/data?minutes=${wanted}`);
+    const reply = await fetch(`/chat/data?minutes=${wanted}`);
     const result = await reply.json().catch(() => ({}));
     if (turn !== loadCount) return;
     if (!reply.ok) throw new Error(result.error || "เซิร์ฟเวอร์อ่านข้อมูลไม่ได้");
@@ -258,7 +258,7 @@ async function ask(question) {
   waiting = true;
   refreshForm();
   try {
-    const reply = await fetch("/ask", {
+    const reply = await fetch("/chat/ask", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ question, minutes, turns: turns.slice(-MAX_TURNS) }),

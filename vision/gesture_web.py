@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import json
 import os
+import sys
 import time
 import webbrowser
 from dataclasses import asdict
@@ -14,6 +15,11 @@ import numpy as np
 from aiohttp import WSMsgType, web
 
 from gesture_preview import CONTROL_MODES, MODEL_PATH, VEHICLES, GestureTracker
+
+# The chat page lives with the Pi-side services in station/. Mounting it here puts it one tab away
+# from the simulator, on the same server.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "station"))
+from chat import add_chat_routes  # noqa: E402
 
 
 WEB_ROOT = Path(__file__).with_name("web")
@@ -115,6 +121,7 @@ def make_app(model_path, port, open_browser, mqtt_host=None, mqtt_port=1883, rea
 
     app.add_routes([web.get(path, show_page) for path in PAGE_FILES])
     app.router.add_get("/frames", analyze)
+    add_chat_routes(app, beside_simulator=True)
     app.on_shutdown.append(close_connections)
     if mqtt_host:
         app.on_startup.append(start_bridge)

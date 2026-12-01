@@ -75,7 +75,16 @@ button.text-button:disabled { color: var(--muted); text-decoration: none; }
   color: var(--ink);
   font: 700 1.6rem/1.45 var(--display);
 }
+/* Tabs between the simulator and this page; the page in view carries the plate-yellow bar. */
+.page-tabs { display: flex; flex: none; gap: 1.1rem; }
+body[data-simulator="false"] .page-tabs { display: none; }
+.page-tabs a { padding: .3rem .1rem .2rem; border-bottom: 3px solid transparent; color: var(--muted); font: 600 1rem/1.4 var(--display); text-decoration: none; white-space: nowrap; }
+.page-tabs a:hover { color: var(--cream); }
+.page-tabs a[aria-current="page"] { border-bottom-color: var(--plate); color: var(--cream); }
+.page-tabs a:focus-visible { outline: 2px solid var(--cream); outline-offset: 3px; }
 .brand-title { min-width: 0; }
+/* Beside the simulator the tab already names this page, so the heading is kept for screen readers only. */
+body[data-simulator="true"] .brand-title h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 h1 { font: 600 1.1rem/1.4 var(--display); }
 .brand-title p { color: var(--muted); font-size: .88rem; line-height: 1.45; }
 

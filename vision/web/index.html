@@ -25,6 +25,10 @@
   <div class="page">
     <header class="topbar">
       <a class="brand" href="/" aria-label="โบก หน้าแรก">โบก</a>
+      <nav class="page-tabs" aria-label="หน้า">
+        <a href="/" aria-current="page">สนามจำลอง</a>
+        <a href="/chat/">ถามข้อมูลรถ</a>
+      </nav>
       <div class="brand-title">
         <h1 id="simulator-title">สนามจำลองตุ๊กตุ๊ก IoT</h1>
         <p>ขับผ่านแยกและอาคาร แล้วจอดให้คนข้ามทางม้าลาย</p>
@@ -48,7 +52,6 @@
           <option value="gesture">ท่ามือเดิม</option>
           <option value="wheel" selected>จับพวงมาลัย</option>
         </select>
-        <a class="page-link" href="http://127.0.0.1:8766/" target="_blank" rel="noopener" title="เปิดหน้าแชตในแท็บใหม่ ต้องรัน station/chat.py ไว้ก่อน">ถามข้อมูลรถ</a>
         <button id="reset-course" type="button" class="secondary">เริ่มสนามใหม่</button>
         <button id="space-close" type="button" class="secondary" hidden>ปิดธีมอวกาศ</button>
       </div>
