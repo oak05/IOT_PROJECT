@@ -8,15 +8,15 @@ from threading import Event, Lock, Thread
 import time
 
 if __package__:
-    from .gesture_control import AutoForward, HandPose, IMMEDIATE_STOP_LABELS, PreviewController, STOP
+    from .gesture_control import AutoForward, HandPose, IMMEDIATE_STOP_LABELS, ManeuverLatch, PreviewController, STOP
     from .mqtt_control import (ACK_TOPIC, broker, broker_arguments, COMMAND_TOPIC, command_packet,
                                CONTROL_PERIOD, ENV_TOPIC, GESTURE_TOPIC, next_tick, number,
-                               stamp_valid, VISION_TIMEOUT)
+                               stamp_valid, STATUS_TOPIC, VISION_TIMEOUT)
 else:
-    from gesture_control import AutoForward, HandPose, IMMEDIATE_STOP_LABELS, PreviewController, STOP
+    from gesture_control import AutoForward, HandPose, IMMEDIATE_STOP_LABELS, ManeuverLatch, PreviewController, STOP
     from mqtt_control import (ACK_TOPIC, broker, broker_arguments, COMMAND_TOPIC, command_packet,
                               CONTROL_PERIOD, ENV_TOPIC, GESTURE_TOPIC, next_tick, number,
-                              stamp_valid, VISION_TIMEOUT)
+                              stamp_valid, STATUS_TOPIC, VISION_TIMEOUT)
 
 
 @dataclass(frozen=True)
@@ -66,11 +66,13 @@ class GestureStream:
         self.hold = hold
         self.last_drive = float("-inf")
         self.auto_forward = AutoForward() if auto_forward else None
+        self.maneuver = ManeuverLatch()
 
     def reset(self):
         self.control.reset()
         self.latest = None
         self.last_drive = float("-inf")
+        self.maneuver.finish()
         if self.auto_forward:
             self.auto_forward.reset(require_release=True)
 
@@ -90,6 +92,12 @@ class GestureStream:
             self.control.reset()
 
         pose = parse_pose(payload)
+        # Thumb down / pointing up / I-love-you held ~0.4 s: the car runs a U-turn, square or figure 8 by itself.
+        maneuver = self.maneuver.update(pose.label, now) if armed else None
+        if maneuver:
+            self.control.reset()
+            self.latest = Frame(seq, payload["t_cap"], stream, now, ("MANEUVER:" + maneuver, 0.0, 0.0))
+            return self.latest
         auto = self.auto_forward
         if auto and (not armed or (previous and (previous.stream != stream or not previous.fresh(now)))):
             auto.reset(require_release=True)
@@ -214,12 +222,23 @@ def main():
         if sent is not None and now - sent < 1:
             print(f"ACK seq={seq} RTT={(now - sent) * 1000:.2f} ms", flush=True)
 
+    def on_status(payload):
+        # The car reports "running:<name>", "done:<name>", "aborted:<name>", "blocked:<name>" or "timeout:<name>".
+        result = payload.get("man")
+        if not isinstance(result, str) or ":" not in result:
+            return
+        outcome, name = result.split(":", 1)
+        with lock:
+            if outcome != "running" and stream.maneuver.active == name:
+                stream.maneuver.finish()
+                print(f"Maneuver {name}: {outcome}", flush=True)
+
     def on_lost():
         with lock:
             stream.reset()
             pending.clear()
 
-    handlers = {GESTURE_TOPIC: on_pose}
+    handlers = {GESTURE_TOPIC: on_pose, STATUS_TOPIC: on_status}
     if args.log_rtt:
         handlers[ACK_TOPIC] = on_ack
     with station(reader, args.test_armed) as snapshot, broker(args, handlers, on_lost) as publish:
@@ -238,6 +257,12 @@ def main():
                     seq, t_cap = (frame.seq, frame.t_cap) if frame else (0, 0)
                     fresh = frame is not None and frame.fresh(now)
                     motion = frame.motion if fresh and environment["armed"] else STOP
+                    # A started maneuver (U-turn, square, figure 8) runs to the end even if camera frames
+                    # stall: the car stops on its own when done. Fist or open palm still cancels it at once.
+                    if stream.maneuver.active and environment["armed"]:
+                        motion = ("MANEUVER:" + stream.maneuver.active, 0.0, 0.0)
+                    elif motion[0].startswith("MANEUVER:"):
+                        motion = STOP  # the car reported it finished; never restart from a stale frame
                     cmd = command_packet(motion, seq, t_cap)
                     if stream.auto_forward:
                         auto = stream.auto_forward

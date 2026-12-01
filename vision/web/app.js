@@ -9,6 +9,9 @@ const commands = {
   REVERSE: "ถอยหลัง",
   TURN_AROUND: "กำลังกลับรถ",
   STOP: "หยุด",
+  MANEUVER_UTURN: "กลับรถ 180°",
+  MANEUVER_SQUARE: "วิ่งสี่เหลี่ยม",
+  MANEUVER_EIGHT: "วิ่งเลข 8",
 };
 const carTurns = { LEFT: "เลี้ยวซ้าย", RIGHT: "เลี้ยวขวา" };
 
@@ -25,11 +28,15 @@ const gestureLabels = {
   "Wheel waiting": "รอท่าพวงมาลัย",
   "Wheel too close": "ขยับมือให้ห่างกัน",
   "Thumbs together": "นิ้วโป้งประกบกัน",
+  "Hands together": "มือชิดกัน · ค้าง 1 วิ เดินหน้าอัตโนมัติ",
   "Thumbs approaching": "กำลังประกบนิ้วโป้ง",
   "Speed up thumb": "โป้งขึ้น · เพิ่มความเร็วอัตโนมัติ",
   "Slow down thumb": "คว่ำโป้ง",
   "Gojo pose": "ท่า Gojo",
   Closed_Fist: "กำมือ",
+  Thumb_Down: "คว่ำโป้ง · กลับรถ 180°",
+  Pointing_Up: "ชูนิ้วชี้ · วิ่งสี่เหลี่ยม",
+  ILoveYou: "ชูโป้ง-ชี้-ก้อย · วิ่งเลข 8",
   Unrecognized: "อ่านท่าไม่ได้",
 };
 const fingerDirections = { left: "ซ้าย", right: "ขวา", up: "ขึ้น", back_of_hand: "หลังมือเข้ากล้อง" };
@@ -182,9 +189,10 @@ function displayHands(hands) {
 const mqttModes = { stop: "STOP", reverse: "REVERSE" };
 
 // With an MQTT broker the car obeys car/cmd from controller.py, like the real ESP32.
-function applyCarCommand(current, { mode, v, steer }) {
+function applyCarCommand(current, { mode, v, steer, name }) {
   if (!clipOverlay.hidden) return;
-  const command = mqttModes[mode] ?? (steer < 0 ? "LEFT" : steer > 0 ? "RIGHT" : "FORWARD");
+  const command = mode === "maneuver" ? `MANEUVER_${String(name).toUpperCase()}`
+    : mqttModes[mode] ?? (steer < 0 ? "LEFT" : steer > 0 ? "RIGHT" : "FORWARD");
   displayCommand(command, v, steer);
   element("sim-command").textContent = `MQTT ${current.mqtt} · ` + element("sim-command").textContent;
 }

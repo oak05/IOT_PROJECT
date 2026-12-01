@@ -13,6 +13,7 @@ import paho.mqtt.client as mqtt
 GESTURE_TOPIC = "vision/gesture"
 COMMAND_TOPIC = "car/cmd"
 ACK_TOPIC = "car/ack"
+STATUS_TOPIC = "car/status"   # retained; the car also reports maneuver progress in "man"
 ENV_TOPIC = "station/env"
 CONTROL_PERIOD = 1 / 15
 VISION_TIMEOUT = 0.200
@@ -35,8 +36,13 @@ def stamp_valid(payload):
     return all(type(payload.get(key)) is int and payload[key] >= 0 for key in ("seq", "t_cap"))
 
 
+MANEUVER_NAMES = ("uturn", "square", "eight")
+
+
 def command_packet(motion, seq, t_cap):
     action, speed, steer = motion
+    if action.startswith("MANEUVER:"):
+        return {"seq": seq, "t_cap": t_cap, "mode": "maneuver", "name": action.split(":", 1)[1], "v": 0.0, "steer": 0.0}
     mode = "stop" if action == "STOP" else "reverse" if speed < 0 else "drive"
     return {"seq": seq, "t_cap": t_cap, "mode": mode, "v": speed, "steer": steer}
 
@@ -50,6 +56,8 @@ def command_valid(payload):
     mode = payload.get("mode")
     if mode in ("stop", "scan"):
         return speed == steer == 0
+    if mode == "maneuver":
+        return speed == steer == 0 and payload.get("name") in MANEUVER_NAMES
     if mode == "reverse":
         return speed < 0
     return mode == "drive" and speed >= 0
