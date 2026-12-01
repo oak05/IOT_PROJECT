@@ -8,7 +8,7 @@ Type=simple
 User=admin
 WorkingDirectory=/home/admin
 # ไฟล์นี้มีบรรทัดเดียว: GEMINI_API_KEY=...   (chmod 600)
-EnvironmentFile=/home/admin/.gemini.env
+EnvironmentFile=-/home/admin/.gemini.env
 Environment=PYTHONUNBUFFERED=1
 ExecStart=/home/admin/venv/bin/python /home/admin/IOT_PROJECT/station/report.py --serve --minutes 10 --every 5
 Restart=always

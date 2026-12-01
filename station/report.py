@@ -35,7 +35,9 @@ INFLUX_ORG = os.getenv("INFLUX_ORG", "iotcar")
 INFLUX_BUCKET = os.getenv("INFLUX_BUCKET", "car")
 INFLUX_TOKEN = os.getenv("INFLUX_TOKEN", "iotcar-token")
 MQTT_HOST = os.getenv("MQTT_HOST", "localhost")
-GEMINI_MODELS = [m for m in [os.getenv("GEMINI_MODEL"), "gemini-flash-latest", "gemini-2.5-flash"] if m]
+# ลองตามลำดับ ถ้า 404 หมดจะหาเองจาก models.list() (Google เลิกให้ใช้ model รุ่นเก่ากับ key ใหม่บ่อย)
+# วัดบน Pi 1 ธ.ค.: 3.5-flash ~7 s, 3.5-flash-lite ~2 s ส่วน 3.6–3.8 ตอบ 503/504 บ่อยช่วงคนใช้เยอะ
+GEMINI_MODELS = [m for m in [os.getenv("GEMINI_MODEL"), "gemini-3.5-flash-lite", "gemini-3.5-flash"] if m]
 REPORT_DIR = Path(os.getenv("REPORT_DIR", Path.home() / "reports"))
 SENSOR_PERIOD_S = 0.2          # car/sensors 5 Hz
 
@@ -251,25 +253,65 @@ Pi มีสวิตช์กดแตร และ rotary encoder ปรับ
 - ถ้ามี danger/flipped/crash ให้ขึ้นต้นด้วย ⚠️"""
 
 
+def discover_models(client):
+    """text flash model ที่ key นี้ใช้ได้: flash เรียงจากใหม่สุด แล้วตามด้วย flash-lite (สำรอง เร็ว คนใช้น้อย)"""
+    import re
+    found = []
+    for m in client.models.list():
+        name = m.name.removeprefix("models/")
+        if "generateContent" not in (getattr(m, "supported_actions", None) or []):
+            continue
+        if not re.fullmatch(r"gemini-\d+(\.\d+)?-flash(-lite)?", name):
+            continue
+        found.append((not name.endswith("-lite"), tuple(int(x) for x in re.findall(r"\d+", name)), name))
+    return [n for *_, n in sorted(found, reverse=True)]
+
+
+RETRY_NEXT_MODEL = {404, 429, 500, 503, 504}   # ไม่มี model / โควตา / server ยุ่ง → ลอง model ถัดไป
+
+
 def ask_gemini(stats):
     from google import genai
     from google.genai import errors, types
 
-    client = genai.Client()     # อ่าน GEMINI_API_KEY จาก environment
+    # อ่าน GEMINI_API_KEY จาก environment; timeout 30 s ต่อ model ไม่ retry ซ้ำ (ไปลอง model ถัดไปแทน)
+    client = genai.Client(http_options=types.HttpOptions(
+        timeout=30_000, retry_options=types.HttpRetryOptions(attempts=1)))
     prompt = "สถิติรอบล่าสุด (JSON):\n" + json.dumps(stats, ensure_ascii=False, indent=1)
-    config = types.GenerateContentConfig(system_instruction=SYSTEM, temperature=0.3, max_output_tokens=2048)
-    last = None
-    for model in GEMINI_MODELS:
+    # Gemini 3.x คิดก่อนตอบ และ token ที่ใช้คิดนับรวมใน max_output_tokens → ตั้ง thinking ต่ำ + เพดานสูงพอ
+    config = types.GenerateContentConfig(
+        system_instruction=SYSTEM, temperature=0.3, max_output_tokens=8192,
+        thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.LOW))
+    last, tried, discovered = None, [], False
+    models = list(GEMINI_MODELS)
+    while True:
+        if not models and not discovered:     # ชื่อที่ตั้งไว้ใช้ไม่ได้หมด → ถาม API ว่ามีอะไรบ้าง
+            discovered = True
+            try:
+                models = [m for m in discover_models(client) if m not in tried][:6]
+            except errors.APIError as e:
+                last = e
+        if not models:
+            break
+        model = models.pop(0)
+        if model in tried:
+            continue
+        tried.append(model)
         try:
             resp = client.models.generate_content(model=model, contents=prompt, config=config)
+            finish = resp.candidates[0].finish_reason if resp.candidates else None
+            if resp.text and str(finish).endswith("MAX_TOKENS"):
+                last = RuntimeError(f"{model}: cut off at max_output_tokens")
+                continue
             if resp.text:
                 return resp.text.strip(), model
             last = RuntimeError(f"{model}: empty response")
-        except errors.ClientError as e:      # 404 model ไม่มี → ลองตัวถัดไป
+        except errors.APIError as e:
             last = e
-            if getattr(e, "code", None) != 404:
+            print(f"[report] {model}: {e.code} {e.status}", file=sys.stderr, flush=True)
+            if e.code not in RETRY_NEXT_MODEL:
                 break
-    raise RuntimeError(f"Gemini failed: {last}")
+    raise RuntimeError(f"Gemini failed after {tried}: {last}")
 
 
 def fallback_text(stats):
