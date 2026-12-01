@@ -2,7 +2,7 @@
 """keyboard_drive_tui.py — ขับ Gesture Car ด้วยคีย์บอร์ดผ่าน MQTT (ใช้ทดสอบ และเป็นทางสำรองวันเดโม่)
 
 ติดตั้ง:  pip install paho-mqtt
-รัน:      python3 tools/keyboard_drive_tui.py            (broker = 172.20.10.3)
+รัน:      python3 tools/keyboard_drive_tui.py            (broker = pi.local ใช้ได้ทุก hotspot)
           python3 tools/keyboard_drive_tui.py pi.local
 
 ปุ่ม:  W/S = v +/- 0.1     A/D = steer -/+ 0.1     X = ล้อตรง
@@ -18,7 +18,7 @@ import time
 
 import paho.mqtt.client as mqtt
 
-HOST = sys.argv[1] if len(sys.argv) > 1 else "172.20.10.3"
+HOST = sys.argv[1] if len(sys.argv) > 1 else "pi.local"
 RATE_HZ = 15
 
 state = {"v": 0.0, "steer": 0.0, "seq": 0, "dist": None, "brake": 0, "status": "?",
