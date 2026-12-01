@@ -8,6 +8,7 @@
   export GEMINI_API_KEY=...                    # สร้างที่ https://aistudio.google.com/apikey
   export INFLUX_URL=http://pi.local:8086       # ค่าอื่นของ InfluxDB ใช้ค่าเริ่มต้นเดียวกับ report.py
   python station/chat.py --open                # เปิด http://127.0.0.1:8766/
+จะใส่สองค่านี้ในไฟล์ .env ที่โฟลเดอร์โปรเจกต์แทนก็ได้ (ไฟล์นี้ git ไม่เก็บ)
 รันบน Pi ให้เครื่องอื่นในวงเปิดได้:  python station/chat.py --host 0.0.0.0
 """
 import argparse
@@ -21,7 +22,21 @@ from pathlib import Path
 
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
-import report
+
+def load_env(path):
+    """ตั้งตัวแปรจากไฟล์ .env (บรรทัดละ KEY=VALUE) โดยไม่ทับค่าที่ตั้งไว้ใน environment แล้ว"""
+    if not path.is_file():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        key, found, value = line.strip().removeprefix("export ").partition("=")
+        if found and key.strip() and not key.startswith("#"):
+            os.environ.setdefault(key.strip(), value.strip().strip("'\""))
+
+
+# ต้องอ่าน .env ก่อน import report เพราะ report อ่านค่า INFLUX_* และ GEMINI_MODEL ตอน import
+load_env(Path(__file__).resolve().parents[1] / ".env")
+
+import report  # noqa: E402
 
 
 WEB_ROOT = Path(__file__).with_name("chat_web")
@@ -45,8 +60,11 @@ Raspberry Pi gateway to an ESP32. It has an ultrasonic distance sensor, an autom
 triggers at 20 cm, a tilt sensor and a horn. The gateway has a horn button and a speed-limit dial.
 
 Answer only from the JSON in the latest message. Never invent a number. If the data does not cover
-the question, say which data is missing. Reply in the language of the question, in plain text
-without markdown, in at most four short sentences, and give the numbers you used with their units.
+the question, say in everyday words what was not recorded (for example, that the gesture camera
+logged nothing in this period). Reply in the language of the latest question, even when earlier
+turns used another language. Write plain text without markdown, at most four short sentences, and
+give the numbers you used with their units. Describe things in everyday words: never show JSON
+field names such as auto_brake_events or window_min, and never put them in brackets.
 
 "stats" covers the last "window_min" minutes. A missing section means nothing was logged for it.
 - car: online_s is how long the car was reporting, moving_s how long it was commanded to move,
@@ -127,7 +145,9 @@ async def ask_gemini(http, question, turns, data):
     contents = [{"role": "model" if turn["role"] == "model" else "user", "parts": [{"text": turn["text"]}]}
                 for turn in turns]
     facts = json.dumps(data, ensure_ascii=False)
-    contents.append({"role": "user", "parts": [{"text": f"Data:\n{facts}\n\nQuestion: {question}"}]})
+    # คำสั่งเรื่องภาษาอยู่ติดกับคำถาม เพราะเมื่อบทสนทนาก่อนหน้าเป็นอีกภาษา รุ่นเล็กมักตอบตามภาษาเดิม
+    contents.append({"role": "user", "parts": [{"text": (
+        f"Data:\n{facts}\n\nQuestion: {question}\n\n(Answer in the language this question is written in.)")}]})
     body = {"systemInstruction": {"parts": [{"text": SYSTEM}]}, "contents": contents}
     problem = "ยังไม่ได้ตั้งรุ่นของ Gemini"
     # ลองทีละรุ่นตามลำดับเดียวกับรายงานโค้ช: รุ่นที่ไม่มี โควตาเต็ม หรือ server ยุ่ง ให้ข้ามไปรุ่นถัดไป
