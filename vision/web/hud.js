@@ -1,9 +1,8 @@
-// Presentation layer for the brand: start screen, gauges, moving sky, speed and brake effects, finish screen.
-// It reads the simulator's state every frame and never changes how the car drives.
+// Presentation layer for the brand: start screen, the order card, gauges, moving sky, speed, brake and
+// spill effects, receipts. It reads the simulator's state every frame and never changes how the car drives.
 
-const GAUGE_TOP_KMH = 70;
-// The simulator's forward speed limit in m/s, used to scale the wheel bars.
-const WHEEL_TOP = 18.5;
+// The gauge ends at this share of the top speed set on the page: the fastest the hand controls ask for.
+const GAUGE_SHARE = .75;
 // How long a command stays in force without a new one, as in the simulator.
 const COMMAND_LIFE = 300;
 // Screen pixels per sky pixel, to match the chunky pixels of the 3D view.
@@ -44,8 +43,9 @@ function strip(width, height) {
 }
 
 // Paint one full turn of sky as two tiling strips: a sun that only moves when the camera turns,
-// and clouds that also drift. Returns how many screen pixels the sky moves per radian of turn.
-function paintSky(sky, stage) {
+// and clouds that also drift. At dusk the sun sits low, the clouds are dark against the last light and
+// the first stars are out. Returns how many screen pixels the sky moves per radian of turn.
+function paintSky(sky, stage, dusk) {
   const { width: stageWidth, height: stageHeight } = stage.getBoundingClientRect();
   if (!stageWidth || !stageHeight) return 0;
   const focal = stageWidth / stageHeight < 1 ? 1.30 : 1.68;
@@ -55,8 +55,15 @@ function paintSky(sky, stage) {
 
   const [sunCanvas, sun] = strip(width, height);
   const sunX = Math.round((stageWidth / 2 + .52 * perRadian) / SKY_PIXEL) % width;
-  const sunY = Math.round(height * .40);
-  for (const [radius, color] of [[9, "#ffe9b026"], [5, "#fff2c8"]]) {
+  const sunY = Math.round(height * (dusk ? .86 : .40));
+  if (dusk) {
+    const next = randomFrom(5);
+    for (let star = 0; star < Math.round(width / 5); star++) {
+      sun.fillStyle = ["#f4f1e8", "#aeb7d0", "#ffe7a8"][star % 3];
+      sun.fillRect(Math.floor(next() * width), Math.floor(next() ** 1.6 * height * .7), 1, 1);
+    }
+  }
+  for (const [radius, color] of dusk ? [[13, "#ffb3472e"], [8, "#ffc94a66"], [5, "#ffe7a8"]] : [[9, "#ffe9b026"], [5, "#fff2c8"]]) {
     sun.fillStyle = color;
     for (let y = -radius; y <= radius; y++) {
       const half = Math.floor(Math.sqrt(radius ** 2 - y ** 2));
@@ -72,7 +79,7 @@ function paintSky(sky, stage) {
     let span = Math.round(18 + next() * 30);
     let inset = 0;
     for (let row = 0; row < 4 && span > 5; row++) {
-      clouds.fillStyle = row ? "#eef4eae6" : "#bccdcbe6";
+      clouds.fillStyle = dusk ? (row ? "#3d2d5ccc" : "#7d4660cc") : row ? "#eef4eae6" : "#bccdcbe6";
       // Drawn twice so a cloud crossing the right edge carries on at the left.
       for (const x of [left + inset, left + inset - width]) clouds.fillRect(x, base - row * 3, span, 3);
       const trim = 3 + Math.floor(next() * 5);
@@ -117,60 +124,14 @@ function speedLines(canvas) {
   };
 }
 
-function confetti(canvas) {
-  const { width, height } = canvas.getBoundingClientRect();
-  canvas.width = width;
-  canvas.height = height;
-  const context = canvas.getContext("2d");
-  const style = getComputedStyle(canvas);
-  const colors = ["--plate", "--teal", "--coral", "--cream"].map((name) => style.getPropertyValue(name).trim());
-  const pieces = Array.from({ length: 240 }, (_, index) => {
-    const fromLeft = index % 2 === 0;
-    return {
-      x: fromLeft ? -10 : width + 10, y: height * (.6 + Math.random() * .35),
-      vx: (fromLeft ? 1 : -1) * (width * .15 + Math.random() * width * .55), vy: -(height * .55 + Math.random() * height * .85),
-      wait: index % 3 === 0 ? .45 : 0,
-      size: 5 + Math.random() * 7, turn: Math.random() * 6.3, spin: (Math.random() - .5) * 14,
-      color: colors[index % colors.length],
-    };
-  });
-  let previous = performance.now();
-  const began = previous;
-  const run = (now) => {
-    const step = Math.min(.05, (now - previous) / 1000);
-    previous = now;
-    context.clearRect(0, 0, width, height);
-    for (const piece of pieces) {
-      // A third of the pieces hold back for a second volley.
-      piece.wait -= step;
-      if (piece.wait > 0) continue;
-      piece.vy += height * 1.25 * step;
-      piece.vx *= Math.exp(-step * .9);
-      piece.x += piece.vx * step;
-      piece.y += piece.vy * step;
-      piece.turn += piece.spin * step;
-      context.save();
-      context.translate(piece.x, piece.y);
-      context.rotate(piece.turn);
-      context.fillStyle = piece.color;
-      // Squashing the width with the spin makes a flat piece look like it tumbles.
-      context.fillRect(-piece.size / 2 * Math.cos(piece.turn * 1.7), -piece.size * .3, piece.size * Math.cos(piece.turn * 1.7), piece.size * .6);
-      context.restore();
-    }
-    if (now - began < 4600 && !canvas.closest("[hidden]")) requestAnimationFrame(run);
-    else context.clearRect(0, 0, width, height);
-  };
-  requestAnimationFrame(run);
-}
-
 export function attachHud(simulator) {
   const stage = element("race-view");
   const sky = element("sky");
+  const stillMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const toggle = element("camera-toggle");
   const plate = element("command");
   const alert = element("sim-alert");
   const ignition = element("ignition");
-  const finish = element("finish");
   const clipHold = element("clip-hold");
   const clipProgress = element("clip-progress");
   const holdRing = clipHold.querySelector(".hold-ring");
@@ -181,8 +142,12 @@ export function attachHud(simulator) {
   const runTime = element("run-time");
   const goalArrow = element("goal-arrow");
   const goalDistance = element("goal-distance");
+  const orderCard = document.querySelector(".order");
+  const orderProgress = element("order-progress");
+  const uncleSays = element("uncle-says");
+  const receipt = element("receipt");
+  const deliveredLog = element("delivered-log");
   const cards = [...document.querySelectorAll("[data-cmd]")];
-  const stillMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const drawSpeedLines = speedLines(element("speed-lines"));
 
   // Writing a style only when its text changes keeps the frame loop from dirtying layout for nothing.
@@ -201,6 +166,8 @@ export function attachHud(simulator) {
     restart(stage, "is-wiping");
     ignition.classList.add("is-leaving");
     setTimeout(() => { ignition.hidden = true; }, 600);
+    // Once the road is in view, Uncle Tong hands over the first order.
+    setTimeout(announce, 1100);
   }
   element("ignition-keys").addEventListener("click", () => {
     startDrive();
@@ -260,35 +227,88 @@ export function attachHud(simulator) {
     else delete document.documentElement.dataset.theme;
   }).observe(stage, { attributes: true, attributeFilter: ["data-theme"] });
 
-  // ---- Sky ----
-  let skyPerRadian = paintSky(sky, stage);
+  // ---- Sky: dusk over the village, daylight over the campus ----
+  const isDusk = () => stage.dataset.map !== "campus";
+  let skyPerRadian = paintSky(sky, stage, isDusk());
   let skyTimer = 0;
   new ResizeObserver(() => {
     clearTimeout(skyTimer);
-    skyTimer = setTimeout(() => { skyPerRadian = paintSky(sky, stage); }, 150);
+    skyTimer = setTimeout(() => { skyPerRadian = paintSky(sky, stage, isDusk()); }, 150);
   }).observe(stage);
+  new MutationObserver(() => { skyPerRadian = paintSky(sky, stage, isDusk()); })
+    .observe(stage, { attributes: true, attributeFilter: ["data-map"] });
 
-  // ---- Finish screen ----
-  const trip = { time: 0, top: 0, distance: 0, shown: false };
-  let trips = 0;
-  element("finish-again").addEventListener("click", () => element("reset-course").click());
   element("reset-course").addEventListener("click", () => {
     if (stage.dataset.phase === "drive") restart(stage, "is-wiping");
   });
-  function showFinish() {
-    trip.shown = true;
-    // A short beat first, so the car is seen rolling over the line.
-    setTimeout(() => {
-      if (simulator.state !== "finished") return;
-      element("finish-run").textContent = ++trips;
-      element("finish-time").textContent = clockText(trip.time);
-      element("finish-distance").textContent = Math.floor(simulator.distance) + " ม.";
-      element("finish-top").textContent = Math.round(trip.top) + " กม./ชม.";
-      finish.hidden = false;
-      element("finish-again").focus({ preventScroll: true });
-      if (!stillMotion.matches) confetti(element("confetti"));
-    }, 450);
+
+  // ---- Uncle Tong: one line at a time, in a bubble beside the road ----
+  let quiet = 0;
+  function say(line, seconds) {
+    uncleSays.textContent = line;
+    uncleSays.hidden = false;
+    restart(uncleSays, "is-fresh");
+    clearTimeout(quiet);
+    quiet = setTimeout(() => { uncleSays.hidden = true; }, seconds * 1000);
   }
+  const from = (lines) => lines[Math.floor(Math.random() * lines.length)];
+  const spilled = {
+    bump: ["เบา ๆ หน่อย แกงหก!", "โอ๊ย ชนอีกแล้ว แกงกระฉอกหมด", "ขับดี ๆ สิ ถุงจะแตกเอา"],
+    brake: ["เบรกเบา ๆ หน่อย แกงหก!", "เบรกแรงไป แกงกระฉอกแล้ว", "ค่อย ๆ เบรกสิ ถุงแกว่งหมดแล้ว"],
+  };
+  simulator.onSpill = (cause) => {
+    say(from(spilled[cause]), 2.8);
+    if (!stillMotion.matches) restart(stage, "is-spilling");
+  };
+
+  // ---- The order card, and the receipts of what has been delivered ----
+  const shortTime = (seconds) => {
+    const whole = Math.round(seconds);
+    return Math.floor(whole / 60) + ":" + String(whole % 60).padStart(2, "0");
+  };
+  // The letter that stands for the customer: the first one after the kind of place, with its vowel.
+  const initialOf = (name) => name.replace(/^(บ้าน|ถนน|ทาง|ข้าง|ลาน|สนาม|ริม)/, "").match(/[เแโใไ]?[ก-ฮ]/)?.[0] ?? name[0];
+  const shown = { order: null, far: 1 };
+  function showOrder() {
+    const { number, point, dish, bags } = shown.order = simulator.orders.current;
+    shown.far = Math.max(1, Math.hypot(point.x - simulator.x, point.y - simulator.y));
+    element("order-number").textContent = number;
+    element("order-house").textContent = point.name;
+    element("order-initial").textContent = initialOf(point.name);
+    element("order-dish").textContent = `${dish} ${bags} ถุง`;
+    element("goal-name").textContent = point.name;
+    restart(orderCard, "is-new");
+    if (stage.dataset.phase === "drive") announce();
+  }
+  function announce() {
+    const { point, dish, bags } = simulator.orders.current;
+    say(`${point.name}สั่ง${dish} ${bags} ถุง ไปส่งหน่อย`, 4.5);
+  }
+  function showLog() {
+    element("delivered-count").textContent = simulator.orders.delivered;
+    deliveredLog.replaceChildren(...simulator.orders.log.map(({ point, dish, seconds }) => {
+      const row = document.createElement("li");
+      const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      icon.setAttribute("aria-hidden", "true");
+      icon.append(Object.assign(document.createElementNS("http://www.w3.org/2000/svg", "use")));
+      icon.firstChild.setAttribute("href", "#tick");
+      const text = document.createElement("p");
+      text.append(Object.assign(document.createElement("strong"), { textContent: point.name }), " ",
+        Object.assign(document.createElement("span"), { textContent: dish }));
+      row.append(icon, text, Object.assign(document.createElement("time"), { textContent: shortTime(seconds) }));
+      return row;
+    }));
+  }
+  let receiptTimer = 0;
+  simulator.onDeliver = ({ point, dish, seconds }) => {
+    element("receipt-house").textContent = point.name;
+    element("receipt-detail").textContent = `${dish} ใช้เวลา ${shortTime(seconds)}`;
+    receipt.hidden = false;
+    restart(receipt, "is-fresh");
+    clearTimeout(receiptTimer);
+    receiptTimer = setTimeout(() => { receipt.hidden = true; }, 4500);
+    showLog();
+  };
 
   // ---- Per-frame readouts ----
   let previous = performance.now();
@@ -300,19 +320,20 @@ export function attachHud(simulator) {
     previous = now;
 
     const kmh = simulator.shownSpeed * 3.6;
-    const pace = clamp(kmh / GAUGE_TOP_KMH, 0, 1);
+    const topKmh = simulator.tuning.topSpeed;
+    const pace = clamp(kmh / (topKmh * GAUGE_SHARE), 0, 1);
     drawSpeedLines(stillMotion.matches ? 0 : clamp((pace - .3) / .6, 0, 1), elapsed);
     write(gaugeFill, "stroke-dashoffset", (100 - pace * 100).toFixed(1));
     write(gaugeMarker, "transform", `rotate(${(pace * 240 - 30).toFixed(1)}deg)`);
 
-    const live = now - simulator.input.time < COMMAND_LIFE && simulator.state !== "finished";
+    const live = now - simulator.input.time < COMMAND_LIFE;
     const steer = live ? clamp(simulator.input.steer, -1, 1) : 0;
     steerShown += (steer - steerShown) * (1 - Math.exp(-elapsed * 14));
     write(steerDial, "--steer", steerShown.toFixed(3));
 
     [simulator.speed + simulator.spin, simulator.speed - simulator.spin].forEach((wheel, index) => {
       // Square root scale, so the slow counter-rotation of a turn on the spot still shows.
-      write(bars[index], "--v", (Math.sign(wheel) * Math.sqrt(Math.min(1, Math.abs(wheel) / WHEEL_TOP))).toFixed(2));
+      write(bars[index], "--v", (Math.sign(wheel) * Math.sqrt(Math.min(1, Math.abs(wheel) * 3.6 / topKmh))).toFixed(2));
     });
 
     // Moved in whole sky pixels: it stays crisp, and a parked car repaints the sky about once a second.
@@ -321,15 +342,26 @@ export function attachHud(simulator) {
     const turned = -simulator.cameraHeading * skyPerRadian;
     write(sky, "background-position", `${snap(turned - cloudShift)}px 0, ${snap(turned)}px 0`);
 
+    // A new order, or a fresh start, shows on the card. A count that fell back means the course was reset.
+    const orders = simulator.orders;
+    if (orders.current !== shown.order) {
+      if (orders.delivered === 0) {
+        showLog();
+        receipt.hidden = true;
+      }
+      showOrder();
+    }
     // The arrow turns with the camera, so it always points the way to steer.
-    const { goal } = simulator.world;
+    const goal = orders.current.point;
     const away = Math.hypot(goal.x - simulator.x, goal.y - simulator.y);
     const bearing = Math.atan2(goal.x - simulator.x, simulator.y - goal.y) - simulator.cameraHeading;
     write(goalArrow, "--bearing", bearing.toFixed(2));
-    const awayText = Math.round(away) + " ม.";
+    const awayText = String(Math.round(away));
     if (goalDistance.textContent !== awayText) goalDistance.textContent = awayText;
+    shown.far = Math.max(shown.far, away);
+    write(orderProgress, "--done", clamp(1 - away / shown.far, 0, 1).toFixed(3));
 
-    const braking = simulator.brakeLight && simulator.state !== "finished";
+    const braking = simulator.brakeLight;
     if (stage.dataset.brake !== String(braking)) stage.dataset.brake = braking;
     const shakingNow = simulator.shake > .3;
     if (shakingNow && !shaking) restart(stage, "is-jolted");
@@ -337,18 +369,8 @@ export function attachHud(simulator) {
 
     if (!clipHold.hidden) write(holdRing, "--hold", (clipProgress.value / clipProgress.max).toFixed(2));
 
-    // A drop in distance means the course was reset.
-    const finished = simulator.state === "finished";
-    if (simulator.distance < trip.distance || (trip.shown && !finished)) {
-      Object.assign(trip, { time: 0, top: 0, shown: false });
-      finish.hidden = true;
-    }
-    trip.distance = simulator.distance;
-    if (!finished && simulator.distance > 0) trip.time += elapsed;
-    trip.top = Math.max(trip.top, kmh);
-    const clock = clockText(trip.time);
+    const clock = clockText(orders.elapsed(simulator.clock));
     if (runTime.textContent !== clock) runTime.textContent = clock;
-    if (finished && !trip.shown) showFinish();
 
     requestAnimationFrame(frame);
   }

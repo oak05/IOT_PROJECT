@@ -194,41 +194,237 @@ function gate(mesh, x, z, heading) {
   block(mesh, x - w / 2 - .13, 4.23, z - d / 2 - .13, w + .26, .15, d + .26, ["#ebcea4", "#bc9974"]);
 }
 
-function entrySign(gl, { x, y: z }) {
+// A painted board: `text` on a framed panel `height` pixels tall, shown on every quad in `faces`.
+// Each face lists its corners from the reader's top left, clockwise.
+function signBoard(gl, text, [frame, panel, ink], faces, height = 28) {
   const canvas = document.createElement("canvas");
   canvas.width = 224;
-  canvas.height = 28;
+  canvas.height = height;
   const context = canvas.getContext("2d");
-  context.fillStyle = "#f3ddab";
-  context.fillRect(0, 0, 224, 28);
-  context.fillStyle = "#74394c";
-  context.fillRect(2, 2, 220, 24);
-  context.fillStyle = "#ffeed0";
-  context.font = "bold 19px system-ui";
+  context.fillStyle = frame;
+  context.fillRect(0, 0, 224, height);
+  context.fillStyle = panel;
+  context.fillRect(2, 2, 220, height - 4);
+  context.fillStyle = ink;
+  context.font = `bold ${Math.round(height * .68)}px system-ui`;
   context.textAlign = "center";
   context.textBaseline = "middle";
-  context.fillText("จุฬาลงกรณ์มหาวิทยาลัย", 112, 14);
+  context.fillText(text, 112, height / 2);
   const texture = pixelTexture(gl);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
   const data = [];
-  for (const side of [-1, 1]) {
-    const face = z + side * .313;
-    const left = x - side * 4.3;
-    const right = x + side * 4.3;
-    quad(data, [left, 4.13, face], [right, 4.13, face], [right, 3.42, face], [left, 3.42, face], WHITE, true);
-  }
+  for (const corners of faces) quad(data, ...corners, WHITE, true);
   return { ...upload(gl, data), texture };
 }
 
+function entrySign(gl, { x, y: z }) {
+  return signBoard(gl, "จุฬาลงกรณ์มหาวิทยาลัย", ["#f3ddab", "#74394c", "#ffeed0"], [-1, 1].map((side) => {
+    const face = z + side * .313;
+    const left = x - side * 4.3;
+    const right = x + side * 4.3;
+    return [[left, 4.13, face], [right, 4.13, face], [right, 3.42, face], [left, 3.42, face]];
+  }));
+}
+
+const SHOP_ROOF = { back: 3.35, front: 2.6, reach: 2.3 };
+
+// The shop's name, on the edge of the awning facing the road and on the wall facing the car at the start.
+function shopSign(gl, { x, y: z, w, h: d }) {
+  const edge = x + w + SHOP_ROOF.reach + .03;
+  const south = z + d + .03;
+  return signBoard(gl, "ข้าวแกงลุงโต้ง", ["#ffc94a", "#c8324f", "#fff3d6"], [
+    [[edge, 4.15, z + d - .4], [edge, 4.15, z + .4], [edge, 2.55, z + .4], [edge, 2.55, z + d - .4]],
+    [[x - .3, 4.0, south], [x + w + 1.6, 4.0, south], [x + w + 1.6, 2.6, south], [x - .3, 2.6, south]],
+  ], 40);
+}
+
+const curries = [
+  ["#9cc04f", "#86aa42", "#6f9038", "#86aa42"], ["#e2552b", "#c8441f", "#a8381a", "#c8441f"],
+  ["#ffc94a", "#e0a82e", "#bf8c22", "#e0a82e"], ["#a86a3a", "#8f5830", "#754828", "#8f5830"],
+];
+const DUSK_SHADOW = "#152826";
+// Light is added on top of what is already drawn, so these colours are how much brighter a spot gets.
+const WARM_GLOW = "#3d2f10";
+const SOFT_GLOW = "#241c0a";
+
+// A wooden house on stilts with a gabled roof. Some windows are lit; their glow goes into `glow`.
+function stiltHouse(mesh, glow, [x, z, w, d, tone, relief], colors, index) {
+  const [roof, rim, wall, shaded] = colors[tone];
+  const floor = 1.2;
+  const height = 2.05 + relief * .45;
+  const top = floor + height;
+  const post = ["#3f3029", "#2e231e", "#352822"];
+  slab(mesh, x + .7, z + .6, w + .85, d + .85, .025, DUSK_SHADOW);
+  for (const px of w > 8 ? [x + .25, x + w / 2 - .15, x + w - .55] : [x + .25, x + w - .55]) {
+    for (const pz of [z + .25, z + d - .55]) block(mesh, px, 0, pz, .3, floor, .3, post);
+  }
+  block(mesh, x - .22, floor - .14, z - .22, w + .44, .14, d + .44, [rim, shaded, shaded]);
+  block(mesh, x, floor, z, w, height, d, [shaded, wall, shaded, wall]);
+
+  // The ridge runs along the longer side, and the roof overhangs the walls.
+  const over = .55;
+  const rise = Math.min(w, d) * .3;
+  const shade = shaded;
+  if (w >= d) {
+    const mid = z + d / 2;
+    quad(mesh, [x - over, top - .1, z - over], [x + w + over, top - .1, z - over], [x + w + over, top + rise, mid], [x - over, top + rise, mid], roof);
+    quad(mesh, [x - over, top + rise, mid], [x + w + over, top + rise, mid], [x + w + over, top - .1, z + d + over], [x - over, top - .1, z + d + over], roof);
+    for (const gx of [x, x + w]) quad(mesh, [gx, top, z], [gx, top, z + d], [gx, top + rise * .9, mid], [gx, top + rise * .9, mid], shade);
+  } else {
+    const mid = x + w / 2;
+    quad(mesh, [x - over, top - .1, z - over], [x - over, top - .1, z + d + over], [mid, top + rise, z + d + over], [mid, top + rise, z - over], roof);
+    quad(mesh, [mid, top + rise, z - over], [mid, top + rise, z + d + over], [x + w + over, top - .1, z + d + over], [x + w + over, top - .1, z - over], roof);
+    for (const gz of [z, z + d]) quad(mesh, [x, top, gz], [x + w, top, gz], [mid, top + rise * .9, gz], [mid, top + rise * .9, gz], wall);
+  }
+
+  const sill = floor + .62;
+  let count = 0;
+  for (let at = .8; at + .9 < w; at += 2.1) {
+    for (const [face, out] of [[z, -1], [z + d, 1]]) {
+      const lit = (index * 7 + count++ * 3) % 5 < 2;
+      const pane = lit ? "#ffc94a" : "#2b2533";
+      block(mesh, x + at, sill, face + (out < 0 ? -.04 : 0), .85, .85, .04, [rim, pane, wall, pane]);
+      if (lit) {
+        const zf = face + out * .07;
+        quad(glow, [x + at - .45, sill - .45, zf], [x + at + 1.3, sill - .45, zf], [x + at + 1.3, sill + 1.3, zf], [x + at - .45, sill + 1.3, zf], WARM_GLOW);
+        slab(glow, x + at - .6, out < 0 ? face - 3 : face + .2, 2.05, 2.8, .06, SOFT_GLOW);
+      }
+    }
+  }
+  for (let at = .8; at + .9 < d; at += 2.3) {
+    for (const [face, out] of [[x, -1], [x + w, 1]]) {
+      const lit = (index * 5 + count++ * 3) % 6 < 2;
+      const pane = lit ? "#ffc94a" : "#2b2533";
+      block(mesh, face + (out < 0 ? -.04 : 0), sill, z + at, .04, .85, .8, [rim, wall, pane]);
+      if (lit) {
+        const xf = face + out * .07;
+        quad(glow, [xf, sill - .45, z + at - .45], [xf, sill - .45, z + at + 1.25], [xf, sill + 1.3, z + at + 1.25], [xf, sill + 1.3, z + at - .45], WARM_GLOW);
+      }
+    }
+  }
+  // Steps down from the door on the south side.
+  const doorX = x + w * .42;
+  block(mesh, doorX, floor, z + d, 1.0, 1.7, .05, [rim, "#3a2c26", "#3a2c26", "#33261f"]);
+  for (let step = 0; step < 3; step++) {
+    block(mesh, doorX - .1, 0, z + d + .05 + step * .42, 1.2, floor - .1 - step * .38, .42, ["#5a4334", "#463428", "#4e3a2d"]);
+  }
+}
+
+// A coconut palm. `seed` gives each one its own lean and turn.
+function palm(mesh, x, z, seed) {
+  slab(mesh, x - 1, z - .8, 2.6, 2.3, .025, DUSK_SHADOW);
+  const lean = ((seed * 37) % 7 - 3) * .05;
+  let px = x;
+  for (let part = 0; part < 4; part++) {
+    block(mesh, px - .13, part * 1.05, z - .13, .26, 1.08, .26, ["#5a4636", "#46362a", "#3b2d24"]);
+    px += lean;
+  }
+  const top = 4.2;
+  for (let leaf = 0; leaf < 6; leaf++) {
+    const angle = leaf * Math.PI / 3 + seed;
+    const dx = Math.cos(angle);
+    const dz = Math.sin(angle);
+    const sx = -dz * .34;
+    const sz = dx * .34;
+    const mid = [px + dx * 1.25, top + .3, z + dz * 1.25];
+    const tip = [px + dx * 2.4, top - .95, z + dz * 2.4];
+    quad(mesh, [px - sx, top, z - sz], [px + sx, top, z + sz], [mid[0] + sx, mid[1], mid[2] + sz], [mid[0] - sx, mid[1], mid[2] - sz],
+      leaf % 2 ? "#2f6a4a" : "#3d8055");
+    quad(mesh, [mid[0] - sx, mid[1], mid[2] - sz], [mid[0] + sx, mid[1], mid[2] + sz],
+      [tip[0] + sx * .35, tip[1], tip[2] + sz * .35], [tip[0] - sx * .35, tip[1], tip[2] - sz * .35], leaf % 2 ? "#25573d" : "#2f6a4a");
+  }
+  block(mesh, px - .2, top - .28, z - .2, .4, .3, .4, ["#4a3a2a", "#3a2d21"]);
+}
+
+// A leafy tree with a wide crown, for the banyan on the roundabout and the gardens.
+function shadeTree(mesh, x, z, size = 1) {
+  slab(mesh, x - 1.1 * size, z - .9 * size, 2.8 * size, 2.6 * size, .025, DUSK_SHADOW);
+  block(mesh, x - .2 * size, 0, z - .2 * size, .4 * size, 1.9 * size, .4 * size, ["#5a4636", "#46362a", "#3b2d24"]);
+  block(mesh, x - 1.3 * size, 1.5 * size, z - 1.2 * size, 2.6 * size, 1.3 * size, 2.4 * size, ["#356e4c", "#2a5a40", "#1f4a3c"]);
+  block(mesh, x - .85 * size, 2.75 * size, z - .8 * size, 1.7 * size, .8 * size, 1.6 * size, ["#44825a", "#356e4c", "#2a5a40"]);
+}
+
+// The curry shop: open toward the road, a counter of trays under a striped lean-to roof, bulbs along the front.
+function shop(mesh, glow, { x, y: z, w, h: d }) {
+  const wall = ["#8a6a50", "#6b4f3c", "#5a4334", "#6b4f3c"];
+  const post = ["#d9dde3", "#8d949e", "#aab0b9"];
+  const front = x + w;
+  const edge = front + SHOP_ROOF.reach;
+  slab(mesh, x - .3, z - .3, w + SHOP_ROOF.reach + .5, d + .6, .03, "#41363c");
+  block(mesh, x, 0, z, .22, 3.0, d, wall);
+  block(mesh, x, 0, z, w * .78, 2.75, .2, wall);
+  block(mesh, x, 0, z + d - .2, w * .78, 2.75, .2, wall);
+  for (const pz of [z + .1, z + d - .3]) block(mesh, edge - .25, 0, pz, .2, 4.15, .2, post);
+  block(mesh, x + w + 1.4, 0, z + d - .2, .2, 4.0, .2, post);
+  // Stainless counter with a row of curry trays, and a rice pot at the end.
+  const counter = front - 1.3;
+  block(mesh, counter, 0, z + .9, 1.1, .95, d - 1.8, ["#d8dde2", "#8d949e", "#aab0b9"]);
+  const tray = (d - 3.2) / 6;
+  for (let pot = 0; pot < 6; pot++) {
+    block(mesh, counter + .12, .95, z + 1.05 + pot * tray, .86, .09, tray - .14, curries[pot % 4]);
+  }
+  block(mesh, counter + .2, .95, z + d - 1.9, .7, .5, .7, ["#e9edf0", "#aab0b9", "#c3c9d0"]);
+  // Lean-to roof in red and cream stripes, sloping down toward the road.
+  const stripes = 8;
+  for (let stripe = 0; stripe < stripes; stripe++) {
+    const from = z - .4 + stripe * (d + .8) / stripes;
+    const to = from + (d + .8) / stripes;
+    quad(mesh, [x - .3, SHOP_ROOF.back, from], [x - .3, SHOP_ROOF.back, to], [edge, SHOP_ROOF.front, to], [edge, SHOP_ROOF.front, from],
+      stripe % 2 ? "#f4f1e8" : "#c8324f");
+  }
+  // Bare bulbs along the front edge, and the light they throw on the ground.
+  for (let bulb = 0; bulb < 4; bulb++) {
+    const bz = z + 1.2 + bulb * (d - 2.4) / 3;
+    block(mesh, edge - .5, SHOP_ROOF.front - .42, bz - .09, .18, .18, .18, ["#fff3c4", "#ffe08a", "#ffd76e", "#ffe08a"]);
+    for (const [ax, az] of [[.55, 0], [0, .55]]) {
+      quad(glow, [edge - .41 - ax, SHOP_ROOF.front - .9, bz - az], [edge - .41 + ax, SHOP_ROOF.front - .9, bz + az],
+        [edge - .41 + ax, SHOP_ROOF.front + .2, bz + az], [edge - .41 - ax, SHOP_ROOF.front + .2, bz - az], WARM_GLOW);
+    }
+  }
+  slab(glow, front - 1.6, z - .5, SHOP_ROOF.reach + 5.5, d + 1, .06, WARM_GLOW);
+  slab(glow, front - .6, z + 1, SHOP_ROOF.reach + 2.2, d - 2, .065, SOFT_GLOW);
+}
+
+// Two gate posts with lanterns on the verge in front of a customer's house.
+function houseGate(mesh, glow, { x, y: z, house }, isRoad) {
+  const [dx, dz] = { N: [0, -1], S: [0, 1], W: [-1, 0], E: [1, 0] }[house];
+  let reach = 0;
+  while (reach < 30 && isRoad(x + dx * reach, z + dz * reach)) reach += .25;
+  const gx = x + dx * (reach + 1.1);
+  const gz = z + dz * (reach + 1.1);
+  for (const side of [-1, 1]) {
+    const px = gx - dz * side * 1.5;
+    const pz = gz + dx * side * 1.5;
+    block(mesh, px - .13, 0, pz - .13, .26, 1.55, .26, ["#7a5a44", "#4a372b", "#5a4334"]);
+    block(mesh, px - .18, 1.55, pz - .18, .36, .3, .36, ["#fff3c4", "#ffc94a", "#ffd76e", "#ffc94a"]);
+    block(mesh, px - .22, 1.85, pz - .22, .44, .07, .44, ["#4a372b"]);
+    for (const [ax, az] of [[.6, 0], [0, .6]]) {
+      quad(glow, [px - ax, 1.1, pz - az], [px + ax, 1.1, pz + az], [px + ax, 2.3, pz + az], [px - ax, 2.3, pz - az], WARM_GLOW);
+    }
+  }
+  slab(glow, gx - 2.2, gz - 2.2, 4.4, 4.4, .06, SOFT_GLOW);
+}
+
+// Returns the solid scenery and, separately, the patches of light that are added on top of it.
 function cityMesh(scene) {
   const mesh = [];
+  const glow = [];
+  const kerb = scene.dusk ? ["#75656a", "#4d4147", "#5d4f55"] : ["#c9c0a2", "#8d8870", "#a39c82"];
   if (scene.campus) slab(mesh, -130, -130, scene.width + 260, scene.height + 260, -.04, "#777e56");
-  else slab(mesh, -130, -130, 368, 330, -.04, "#455e52");
-  for (const item of scene.buildings) building(mesh, item, scene.roofColors);
+  else slab(mesh, -130, -130, 368, 330, -.04, "#1f3a36");
+  scene.buildings.forEach((item, index) => {
+    if (scene.dusk) stiltHouse(mesh, glow, item, scene.roofColors, index);
+    else building(mesh, item, scene.roofColors);
+  });
   for (const item of scene.obstacles) obstacle(mesh, item);
-  for (const [x, z] of scene.treeSpots) tree(mesh, x, z);
+  scene.treeSpots.forEach(([x, z], index) => {
+    if (!scene.dusk) tree(mesh, x, z);
+    else if (index % 3 === 2) shadeTree(mesh, x, z);
+    else palm(mesh, x, z, index);
+  });
   // A raised kerb along every road edge shows where the car will be turned back.
-  for (const [x, z, w, d] of scene.kerbs) block(mesh, x, 0, z, w, KERB_HEIGHT, d, ["#c9c0a2", "#8d8870", "#a39c82"]);
+  for (const [x, z, w, d] of scene.kerbs) block(mesh, x, 0, z, w, KERB_HEIGHT, d, kerb);
+  for (const point of scene.dropPoints) houseGate(mesh, glow, point, scene.isRoad);
 
   if (scene.campus) {
     for (const { x, y: z, landmark } of scene.roundabouts) {
@@ -240,56 +436,126 @@ function cityMesh(scene) {
       stripes.forEach((color, i) => block(mesh, x + .04, 4.35 + i * .17, z - .045, 1.52, .17, .09, [color, color]));
     }
     gate(mesh, scene.entry.x, scene.entry.y, "north-south");
-    gate(mesh, scene.goal.x, scene.goal.y, "east-west");
-    return mesh;
+    gate(mesh, scene.gate.x, scene.gate.y, "east-west");
+    return { mesh, glow };
   }
 
-  const { x, y: z } = scene.goal;
-  for (const side of [-1, 1]) {
-    block(mesh, x + side * 2.2 - .13, 0, z - .11, .26, 2.63, .22, ["#e8b878", "#8f7556"]);
-  }
-  block(mesh, x - 2.25, 2.49, z - .12, 4.5, .68, .24, ["#eaba78", "#594c47"]);
-  for (let col = 0; col < 10; col++) {
-    const left = x - 2.17 + col * .43;
-    for (const face of [z - .125, z + .125]) {
-      const y = 2.54 + (col % 2) * .27;
-      quad(mesh, [left, y, face], [left + .41, y, face], [left + .41, y + .27, face],
-        [left, y + .27, face], "#ffe9ad");
+  shop(mesh, glow, scene.shopLot);
+  for (const { x, y: z, inner, landmark } of scene.roundabouts) {
+    if (landmark === "tree") shadeTree(mesh, x, z, 2.6);
+    else for (let pad = 0; pad < 7; pad++) {
+      const angle = pad * 2.4;
+      const reach = (inner - 3.2) * (.35 + (pad % 3) * .28);
+      slab(mesh, x + Math.cos(angle) * reach - .45, z + Math.sin(angle) * reach - .45, .9, .9, .05, pad % 2 ? "#4c8a58" : "#f2a7b8");
     }
+  }
+  return { mesh, glow };
+}
+
+// Height of the rails under the roof that the bags hang from.
+const RAIL_HEIGHT = 1.98;
+// Where each bag hangs on the three-wheeler: five across the back and three down each side.
+const bagSpots = [
+  ...[-.66, -.33, 0, .33, .66].map((x, index) => ({ x, z: 1.76, tone: index % 4 })),
+  ...[.66, 1.04, 1.42].flatMap((z, index) => [{ x: -.88, z, tone: (index + 1) % 4 }, { x: .88, z, tone: (index + 2) % 4 }]),
+];
+
+// A saleng: a motorcycle front, a cargo bed over the rear axle, and a striped roof with rails for
+// the food bags. Nobody rides it; the box on the seat with the aerial is what takes the commands.
+function salengMesh(braking) {
+  const mesh = [];
+  const body = ["#3d93b6", "#2b7a9c", "#236a88", "#2b7a9c"];
+  const dark = ["#2b3038", "#20242b", "#262a32"];
+  const post = ["#d9dde3", "#8d949e", "#aab0b9"];
+  block(mesh, -.15, .30, -1.34, .30, .26, 1.70, dark);
+  block(mesh, -.20, .56, -1.02, .40, .26, .56, body);
+  block(mesh, -.23, .58, -.44, .46, .15, .66, ["#4a3a34", "#33272a", "#3d2f2c"]);
+  block(mesh, -.05, .40, -1.44, .10, .72, .10, ["#aab0b9", "#6d747e"]);
+  block(mesh, -.50, 1.08, -1.40, 1.00, .06, .07, dark);
+  block(mesh, -.14, .86, -1.56, .28, .20, .12, ["#ffe6a7", "#fff3c4", "#b99a6a", "#8a7458"]);
+  block(mesh, -.13, .66, -1.74, .26, .06, .70, body);
+  block(mesh, -.17, .73, -.36, .34, .20, .30, ["#3a4150", "#2a2f3a", "#303644"]);
+  block(mesh, .08, .93, -.14, .035, .82, .035, ["#cfd6e0", "#9aa3ae"]);
+  block(mesh, .065, 1.75, -.155, .065, .065, .065, ["#ff6b57", "#ff4b3a"]);
+
+  block(mesh, -.92, .30, .26, 1.84, .44, 1.56, body);
+  block(mesh, -.84, .745, .34, 1.68, .012, 1.40, ["#1e4a5e"]);
+  block(mesh, -.92, .52, 1.822, 1.84, .09, .02, ["#ffc94a", "#ffc94a", "#d9a12e", "#ffc94a"]);
+  block(mesh, -.26, .345, 1.822, .52, .15, .022, ["#f4f1e8", "#f4f1e8", "#cfc8b8", "#f4f1e8"]);
+  for (const x of [-.88, .66]) {
+    block(mesh, x, .33, 1.822, .22, .14, .03,
+      ["#ffb78b", "#a94a48", "#965252", braking ? "#ff856d" : "#c8443f"]);
+  }
+  for (const x of [-1.0, .86]) block(mesh, x, .68, .74, .14, .07, .76, body);
+
+  for (const x of [-.90, .84]) {
+    for (const z of [.30, 1.74]) block(mesh, x, .74, z, .06, 1.34, .06, post);
+  }
+  const stripes = 7;
+  for (let stripe = 0; stripe < stripes; stripe++) {
+    block(mesh, -1.02 + stripe * 2.04 / stripes, 2.08, .16, 2.04 / stripes, .07, 1.78,
+      stripe % 2 ? ["#f4f1e8", "#d8d2c4", "#cfc8b8"] : ["#c8324f", "#9c2540", "#8e2039"]);
+  }
+  block(mesh, -.90, RAIL_HEIGHT, 1.74, 1.80, .04, .04, dark);
+  for (const x of [-.90, .86]) block(mesh, x, RAIL_HEIGHT, .30, .04, .04, 1.48, dark);
+  return mesh;
+}
+
+// One food bag, drawn from the knot it hangs by: string, knot, the air in the bag and the curry in it.
+function bagMesh(curry) {
+  const mesh = [];
+  block(mesh, -.012, -.13, -.012, .024, .13, .024, ["#f4f1e8"]);
+  block(mesh, -.035, -.165, -.035, .07, .045, .07, ["#f4f1e8", "#d8dde2"]);
+  block(mesh, -.11, -.30, -.09, .22, .15, .18, ["#eef1f3", "#dfe5e9", "#cfd6dc", "#e6ebee"]);
+  block(mesh, -.115, -.46, -.095, .23, .17, .19, curry);
+  return mesh;
+}
+
+function dripMesh(curry) {
+  const mesh = [];
+  block(mesh, -.05, -.05, -.05, .1, .1, .1, curry);
+  return mesh;
+}
+
+// The marker over the drop point: a ring on the road and a pin floating above it, tall enough to
+// show over the roofs.
+function ringMesh() {
+  const mesh = [];
+  const segments = 20;
+  for (let segment = 0; segment < segments; segment++) {
+    const from = segment * 2 * Math.PI / segments;
+    const to = (segment + .72) * 2 * Math.PI / segments;
+    const point = (angle, radius) => [Math.cos(angle) * radius, .08, Math.sin(angle) * radius];
+    quad(mesh, point(from, 1.72), point(to, 1.72), point(to, 2.15), point(from, 2.15), segment % 2 ? "#ffc94a" : "#ffe7a8");
   }
   return mesh;
 }
 
-function tukTukMesh(braking) {
+function pinMesh() {
   const mesh = [];
-  const body = ["#4ba9be", "#2a8098", "#225f78", "#358da3"];
-  const post = ["#f9c676", "#a2725b", "#c49470"];
-  block(mesh, -.92, .25, -.59, 1.84, .48, 2.34, body);
-  block(mesh, -.48, .28, -1.38, .96, .34, 1.18, body);
-  block(mesh, -.31, .48, -1.75, .62, .39, .47, body);
-  block(mesh, -.41, .7, -1.3, .82, .47, .31, ["#62b5c1", "#36798e", "#316a81"]);
-  block(mesh, -.49, 1.14, -1.20, .98, .086, .13, ["#243741", "#354a55"]);
-  block(mesh, -.17, .69, -1.768, .34, .17, .039, ["#fce2a4", "#fff0b4", "#ba8b64"]);
-  block(mesh, -.88, .6, 1.724, 1.76, .15, .063, ["#f7bd69", "#d88650", "#c07755", "#eea05d"]);
-  block(mesh, -.87, .44, 1.747, 1.74, .16, .108, ["#273f58", "#294961", "#1e3449"]);
-  block(mesh, -.22, .49, 1.867, .44, .21, .035, ["#f8d89b", "#c69457", "#b3805c", "#f0ca7f"]);
-  block(mesh, -.14, .57, 1.905, .28, .046, .018, ["#423c50"]);
-  for (const x of [-.81, .60]) {
-    block(mesh, x, .54, 1.863, .21, .14, .03,
-      ["#ffb78b", "#a94a48", "#965252", braking ? "#ff856d" : "#db5b54"]);
-  }
+  const tip = [0, 0, 0];
+  const corners = [[-.62, 1.5, -.62], [.62, 1.5, -.62], [.62, 1.5, .62], [-.62, 1.5, .62]];
+  const shades = ["#ffc94a", "#e0a82e", "#ffd76e", "#bf8c22"];
+  corners.forEach((corner, index) => {
+    const next = corners[(index + 1) % 4];
+    quad(mesh, tip, corner, next, tip, shades[index]);
+    quad(mesh, [0, 2.2, 0], corner, next, [0, 2.2, 0], shades[(index + 2) % 4]);
+  });
+  return mesh;
+}
 
-  block(mesh, -.74, .78, .15, 1.48, .24, .86, ["#d37e61", "#885965", "#925b66"]);
-  block(mesh, -.74, .94, .1, 1.48, .43, .18, ["#df9475", "#a86262", "#9c636c"]);
-  for (const x of [-.84, .765]) {
-    for (const z of [-.66, 1.56]) {
-      block(mesh, x, .69, z, .078, 1.43, .083, post);
-    }
-    block(mesh, x, .92, .17, .079, .096, 1.42, ["#e4a473", "#a97462", "#cb825b"]);
-  }
-  block(mesh, -.93, 2.04, -.80, 1.86, .12, 2.54, ["#607eac", "#355a89", "#294b72", "#38577c"]);
-  block(mesh, -.82, 2.15, -.70, 1.64, .106, 2.35, ["#7993bc", "#4e70a0", "#42618b"]);
-  block(mesh, -.94, 2.035, 1.713, 1.88, .075, .073, post);
+// Light the car throws on the road ahead of it.
+function headlightMesh() {
+  const mesh = [];
+  quad(mesh, [-.6, .055, -1.9], [.6, .055, -1.9], [3.6, .055, -14], [-3.6, .055, -14], "#1a1408");
+  quad(mesh, [-.45, .06, -1.9], [.45, .06, -1.9], [1.9, .06, -8.5], [-1.9, .06, -8.5], "#221a0a");
+  return mesh;
+}
+
+function beaconGlowMesh() {
+  const mesh = [];
+  slab(mesh, -2.6, -2.6, 5.2, 5.2, .07, SOFT_GLOW);
+  slab(mesh, -1.7, -1.7, 3.4, 3.4, .075, WARM_GLOW);
   return mesh;
 }
 
@@ -316,10 +582,10 @@ function carMesh(braking) {
 function shadowMesh(type) {
   const mesh = [];
   if (type === "car") {
-    slab(mesh, -1.14, -1.82, 2.28, 3.83, .045, "#263b3c");
+    slab(mesh, -1.14, -1.82, 2.28, 3.83, .045, "#172829");
   } else {
-    slab(mesh, -.94, -.81, 1.93, 2.67, .045, "#263b3c");
-    slab(mesh, -.37, -1.76, .79, 1.24, .044, "#263b3c");
+    slab(mesh, -1.06, .14, 2.12, 1.86, .045, "#172829");
+    slab(mesh, -.24, -1.78, .48, 1.95, .044, "#172829");
   }
   return mesh;
 }
@@ -447,7 +713,7 @@ export class ChaseView {
     gl.enable(gl.DEPTH_TEST);
     gl.clearColor(0, 0, 0, 0);
 
-    const bodies = { tuktuk: tukTukMesh, car: carMesh };
+    const bodies = { tuktuk: salengMesh, car: carMesh };
     this.vehicles = Object.fromEntries(Object.entries(vehicles).map(([type, wheels]) => [type, {
       shadow: upload(gl, shadowMesh(type)),
       body: upload(gl, bodies[type](false)),
@@ -456,6 +722,12 @@ export class ChaseView {
     }]));
     this.pedestrians = pedestrianOutfits.map((outfit) => [0, .155, 0, -.155]
       .map((stride) => upload(gl, pedestrianMesh(outfit, stride))));
+    this.bags = curries.map((curry) => upload(gl, bagMesh(curry)));
+    this.dripMeshes = curries.map((curry) => upload(gl, dripMesh(curry)));
+    this.ring = upload(gl, ringMesh());
+    this.pin = upload(gl, pinMesh());
+    this.headlight = upload(gl, headlightMesh());
+    this.beaconGlow = upload(gl, beaconGlowMesh());
     this.surface = pixelTexture(gl);
     gl.uniform1i(this.locations.Road, 0);
   }
@@ -464,13 +736,16 @@ export class ChaseView {
     const gl = this.gl;
     this.scene = scene;
     if (this.city) gl.deleteBuffer(this.city.buffer);
+    if (this.cityGlow) gl.deleteBuffer(this.cityGlow.buffer);
     if (this.ground) gl.deleteBuffer(this.ground.buffer);
     if (this.sign) {
       gl.deleteTexture(this.sign.texture);
       gl.deleteBuffer(this.sign.buffer);
     }
-    this.sign = scene.entry ? entrySign(gl, scene.entry) : null;
-    this.city = upload(gl, cityMesh(scene));
+    this.sign = scene.entry ? entrySign(gl, scene.entry) : shopSign(gl, scene.shopLot);
+    const { mesh, glow } = cityMesh(scene);
+    this.city = upload(gl, mesh);
+    this.cityGlow = upload(gl, glow);
     const ground = [];
     slab(ground, 0, 0, scene.width, scene.height, 0, WHITE, true);
     this.ground = upload(gl, ground);
@@ -498,6 +773,7 @@ export class ChaseView {
   draw({
     x, z, heading, vehicleType, cameraHeading, wheelAngle, wheelRotations, braking, pedestrians, spaceTheme,
     pitch: bodyPitch = 0, lean = 0, shake = 0, pace = 0, time = 0,
+    bags = { side: 0, fore: 0 }, drips = [], dropPoint = null,
   }) {
     const gl = this.gl;
     const width = this.canvas.width;
@@ -535,9 +811,10 @@ export class ChaseView {
     gl.uniform3f(Up, sin * rise, level, -cos * rise);
     gl.uniform3f(Forward, sin * level, -rise, -cos * level);
     gl.uniform2f(Focal, focal * height / width, focal);
+    const dusk = this.scene.dusk;
     if (spaceTheme) gl.uniform3f(Haze, .26, .21, .40);
     else if (this.scene.campus) gl.uniform3f(Haze, .70, .71, .59);
-    else gl.uniform3f(Haze, .53, .61, .62);
+    else gl.uniform3f(Haze, .36, .25, .35);
     this.drawMesh(this.city, false);
     this.drawMesh(this.ground, true);
     if (this.sign) {
@@ -563,5 +840,45 @@ export class ChaseView {
         heading: heading + (wheel.steers ? wheelAngle : 0), roll: wheelRotations[index],
       });
     });
+
+    if (tukTuk) {
+      // Each bag hangs from its own spot on the rails, which pitch and lean with the body.
+      const pitchCos = Math.cos(bodyPitch);
+      const pitchSin = Math.sin(bodyPitch);
+      const leanCos = Math.cos(lean);
+      const leanSin = Math.sin(lean);
+      bagSpots.forEach((spot, index) => {
+        const rolledY = RAIL_HEIGHT * pitchCos - spot.z * pitchSin;
+        const localZ = RAIL_HEIGHT * pitchSin + spot.z * pitchCos;
+        const localX = spot.x * leanCos - rolledY * leanSin;
+        const localY = spot.x * leanSin + rolledY * leanCos;
+        // No two bags swing quite alike, and on the move they never hang dead still.
+        const share = .8 + (index * .618 % 1) * .4;
+        const idle = pace * .05 * Math.sin(time * 5.3 + index * 1.7);
+        this.drawMesh(this.bags[spot.tone], false, {
+          x: x + localX * vehicleCos - localZ * vehicleSin, y: localY,
+          z: z + localX * vehicleSin + localZ * vehicleCos,
+          heading, roll: bodyPitch + bags.fore * share + idle, lean: lean + bags.side * share + idle * .6,
+        });
+      });
+    }
+    for (const drip of drips) this.drawMesh(this.dripMeshes[drip.tone], false, { x: drip.x, y: drip.y, z: drip.z, heading: time * 9 });
+
+    if (dropPoint) {
+      this.drawMesh(this.ring, false, { x: dropPoint.x, z: dropPoint.y, heading: time * .8 });
+      this.drawMesh(this.pin, false, { x: dropPoint.x, y: 5.2 + Math.sin(time * 3) * .28, z: dropPoint.y, heading: time * 1.7 });
+    }
+
+    // Light is drawn last and added to what is there: window glow, lanterns, the pool of light under
+    // the marker and the headlight. It leaves the sky behind the scene untouched.
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE);
+    gl.depthMask(false);
+    gl.uniform3f(Haze, 0, 0, 0);
+    if (this.cityGlow.count) this.drawMesh(this.cityGlow, false);
+    if (dropPoint) this.drawMesh(this.beaconGlow, false, { x: dropPoint.x, z: dropPoint.y });
+    if (dusk || spaceTheme) this.drawMesh(this.headlight, false, { x, z, heading });
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
   }
 }

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <title>โบก ถามข้อมูลรถ</title>
+  <title>ข้าวแกงลุงโต้ง ถามข้อมูลรถ</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/fonts/fonts.css">
   <link rel="stylesheet" href="/chat/chat.css">
@@ -14,15 +14,16 @@
 <body data-simulator="false">
   <div class="page">
     <header class="topbar">
-      <span class="brand" aria-hidden="true">โบก</span>
+      <svg class="uncle" viewBox="0 0 48 48" role="img" aria-label="ลุงโต้ง"><circle cx="24" cy="24" r="24" fill="#ffc94a"/><circle cx="24" cy="27" r="13" fill="#e8b98a"/><path d="M10 21Q24 3 38 21 24 15 10 21Z" fill="#fff"/><path d="M16.5 26q2.5-3 5 0m5 0q2.5-3 5 0" fill="none" stroke="#2b1a12" stroke-width="1.8" stroke-linecap="round"/><path d="M16 32q8-6 16 0-8 4-16 0Z" fill="#5b5b5b"/></svg>
       <div class="brand-title">
+        <p class="wordmark">ข้าวแกงลุงโต้ง</p>
         <h1>ถามข้อมูลรถ</h1>
-        <p>Gemini ตอบจากสถิติที่รถส่งขึ้น InfluxDB</p>
       </div>
       <nav class="page-tabs" aria-label="หน้า">
-        <a href="/">สนามจำลอง</a>
+        <a href="/">ส่งของ</a>
         <a href="/chat/" aria-current="page">ถามข้อมูลรถ</a>
       </nav>
+      <p class="brand-note">Gemini ตอบจากสถิติที่รถส่งขึ้น InfluxDB</p>
       <fieldset class="segments" id="window-switch">
         <legend class="sr-only">ช่วงเวลาของข้อมูล</legend>
         <label><input type="radio" name="window" value="5" autocomplete="off"><span>5 นาที</span></label>

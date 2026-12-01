@@ -1,4 +1,5 @@
-import { DrivingSimulator, FULL_FORWARD_KMH } from "./simulator.js";
+import { DrivingSimulator } from "./simulator.js";
+import { cleanTuning, defaultTuning, readTuning, settings } from "./tuning.js";
 import { paintSpaceSky } from "./chase-view.js";
 import { attachHud } from "./hud.js";
 
@@ -86,7 +87,6 @@ const simulator = new DrivingSimulator(element("race-canvas"), element("mini-map
       curb: "ชนขอบถนน · เลี้ยวออกหรือถอยหลัง",
       bump: "ชนสิ่งกีดขวาง · เลี้ยวออกหรือถอยหลัง",
       timeout: "สัญญาณคำสั่งขาด · รถหยุด",
-      finished: "ถึงจุดหมายแล้ว",
     }[state] ?? "";
   }
 });
@@ -116,11 +116,10 @@ if (mapType) {
   mapType.addEventListener("change", () => {
     resetCourse();
     simulator.setMap(mapType.value);
-    const { name, goal } = simulator.world;
     raceView.dataset.map = mapType.value;
-    raceView.setAttribute("aria-label", "สนามจำลอง " + name);
-    element("goal-name").textContent = goal.label ?? "จุดหมาย";
+    raceView.setAttribute("aria-label", "สนามจำลอง " + simulator.world.name);
     element("map-credit").hidden = mapType.value !== "campus";
+    updateVehicleGuide();
   });
 }
 spaceClose.addEventListener("click", () => {
@@ -206,7 +205,7 @@ function showAutoForward(current, {
   autoForwardProgress.value = progress;
   autoForwardSpeed.hidden = !active || !Number.isFinite(speed);
   if (!autoForwardSpeed.hidden) {
-    autoForwardSpeed.value = current.mqtt ? `${Math.round(speed * 100)}%` : `${Math.round(speed * FULL_FORWARD_KMH)} กม./ชม.`;
+    autoForwardSpeed.value = current.mqtt ? `${Math.round(speed * 100)}%` : `${Math.round(speed * simulator.tuning.topSpeed)} กม./ชม.`;
   }
   const status = progress ? (active ? "ค้างท่าเพื่อหยุด" : "ค้างท่าเพื่อเดินหน้าตรง") : "เดินหน้าตรงอัตโนมัติ";
   if (autoForwardStatus.textContent !== status) autoForwardStatus.textContent = status;
@@ -477,7 +476,7 @@ function updateTurnAround(current, reading, now) {
   }
 
   if (reading.label === "Closed_Fist" || (!matches && reading.command !== "STOP")) simulator.cancelTurnAround();
-  if (!matches || hold.latched || simulator.turnTarget !== null || simulator.state === "finished") return false;
+  if (!matches || hold.latched || simulator.turnTarget !== null) return false;
   if (hold.startedAt === null || now - hold.lastSeenAt > maxTurnFrameGap) hold.startedAt = now;
   hold.lastSeenAt = now;
   if (now - hold.startedAt < turnHoldTime) return true;
@@ -578,10 +577,8 @@ function updateModeGuide() {
 
 function updateVehicleGuide() {
   const car = vehicleType.value === "car";
-  document.title = car ? "สนามจำลองรถ IoT" : "สนามจำลองตุ๊กตุ๊ก IoT";
-  element("simulator-title").textContent = document.title;
-  element("race-canvas").setAttribute("aria-label", car
-    ? "มุมมองตามหลังรถสี่ล้อบนถนนในเมือง" : "มุมมองตามหลังตุ๊กตุ๊กสามล้อบนถนนในเมือง");
+  const place = mapType?.value === "campus" ? "ในจุฬาฯ" : "ในหมู่บ้าน";
+  element("race-canvas").setAttribute("aria-label", (car ? "มุมมองตามหลังรถสี่ล้อบนถนน" : "มุมมองตามหลังซาเล้งบนถนน") + place);
   element("rear-wheel-telemetry").hidden = car;
   element("front-wheel-telemetry").hidden = !car;
   const turnTip = element("turn-around-tip");
@@ -591,7 +588,7 @@ function updateVehicleGuide() {
   }
   element("gesture-vehicle-tip").textContent = car
     ? "ชูสองนิ้วให้ตรงเพื่อขับ แล้วเอียงมือตามมุมที่ต้องการเลี้ยว"
-    : "ชูสองนิ้วให้ตรงเพื่อขับทางตรง เอียงมือเพื่อหมุนตุ๊กตุ๊ก ยิ่งเอียงมาก รถยิ่งหมุนเร็ว";
+    : "ชูสองนิ้วให้ตรงเพื่อขับทางตรง เอียงมือเพื่อหมุนซาเล้ง ยิ่งเอียงมาก รถยิ่งหมุนเร็ว";
   element("gesture-reverse").textContent = car
     ? "หันหลังมือเข้ากล้อง แล้วเอียงมือเพื่อเลี้ยวขณะถอย" : "แบมือให้ตรงแล้วหันหลังมือเข้ากล้อง";
   element("wheel-reverse").textContent = car
@@ -606,8 +603,9 @@ const driveKeys = {
   KeyA: "left", ArrowLeft: "left", KeyD: "right", ArrowRight: "right",
 };
 const keyInterval = 1000 / 30;
-// Same rule as the gesture controller: a steering tuk-tuk slows to 40% of its speed at full steer.
 const heldKeys = new Set();
+// Shift held down: the fastest speed a hand on the wheel can ask for, instead of the usual one.
+let keyBoost = false;
 let keySteer = 0;
 let keyTimer = 0;
 
@@ -625,7 +623,8 @@ function driveFromKeys() {
     return;
   }
   const steer = Math.round(keySteer * 100) / 100;
-  const pace = forward > 0 ? .40 : forward < 0 ? -.25 : 0;
+  const pace = forward > 0 ? (keyBoost ? .60 : .40) : forward < 0 ? -.25 : 0;
+  // Same rule as the gesture controller: a steering saleng is sent 40% of its speed at full steer.
   const speed = clipOverlay.hidden ? Math.round(pace * (car ? 1 : 1 - .6 * steer ** 2) * 100) / 100 : 0;
   const turning = clipOverlay.hidden && (car ? speed : true) ? steer : 0;
   const command = speed < 0 ? "REVERSE" : turning < -.1 ? "LEFT" : turning > .1 ? "RIGHT" : speed > 0 ? "FORWARD" : "STOP";
@@ -641,8 +640,65 @@ window.addEventListener("keydown", (event) => {
   heldKeys.add(key);
   if (!keyTimer) keyTimer = setInterval(driveFromKeys, keyInterval);
 });
-window.addEventListener("keyup", (event) => heldKeys.delete(driveKeys[event.code]));
-window.addEventListener("blur", () => heldKeys.clear());
+window.addEventListener("keydown", (event) => { keyBoost = event.shiftKey; }, true);
+window.addEventListener("keyup", (event) => {
+  keyBoost = event.shiftKey;
+  heldKeys.delete(driveKeys[event.code]);
+});
+window.addEventListener("blur", () => {
+  keyBoost = false;
+  heldKeys.clear();
+});
+
+// ---- The settings panel under the road. What it holds is described in tuning.js. ----
+const TUNING_KEY = "lungtong.tuning";
+const tuningInputs = [...document.querySelectorAll("[data-tuning]")];
+const tuningText = {
+  topSpeed: (value) => value + " กม./ชม.",
+  // Shown as the time to reach 100 km/h, which says more than m/s².
+  acceleration: (value) => `0–100 ใน ${(100 / 3.6 / value).toFixed(1)} วิ`,
+  steering: (value) => value + "%",
+  turnSlow: (value) => value ? value + "%" : "ไม่ชะลอ",
+};
+
+function showTuning(tuning) {
+  for (const input of tuningInputs) {
+    const name = input.dataset.tuning;
+    if (input.type === "checkbox") {
+      input.checked = tuning[name];
+      continue;
+    }
+    input.value = tuning[name];
+    document.querySelector(`[data-value="${name}"]`).textContent = tuningText[name](tuning[name]);
+  }
+  const top = tuning.topSpeed;
+  document.querySelector('[data-note="topSpeed"]').textContent =
+    `ความเร็วเมื่อสั่งเต็ม 100% · ขับปกติ (40%) ${Math.round(top * .4)} · เร่งสุดด้วยมือ (60%) ${Math.round(top * .6)} กม./ชม.`;
+}
+
+function applyTuning(tuning) {
+  simulator.setTuning(tuning);
+  showTuning(tuning);
+  // Storage can be switched off in the browser. The settings then last until the page is closed.
+  try {
+    localStorage.setItem(TUNING_KEY, JSON.stringify(tuning));
+  } catch {}
+}
+
+for (const input of tuningInputs) {
+  const { min, max, step } = settings[input.dataset.tuning];
+  if (input.type === "range") Object.assign(input, { min, max, step });
+  input.addEventListener("input", () => {
+    const value = input.type === "checkbox" ? input.checked : Number(input.value);
+    applyTuning(cleanTuning({ ...simulator.tuning, [input.dataset.tuning]: value }));
+  });
+}
+element("tuning-reset").addEventListener("click", () => applyTuning(defaultTuning()));
+try {
+  applyTuning(readTuning(localStorage.getItem(TUNING_KEY)));
+} catch {
+  applyTuning(defaultTuning());
+}
 function startCameraWhenVisible() {
   if (document.hidden || !autoStartOnView) return;
   autoStartOnView = false;

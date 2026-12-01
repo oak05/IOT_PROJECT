@@ -1,26 +1,27 @@
-/* โบก: the same brand as the simulator page. Colours come from the tuk-tuk (yellow hire plate, teal
-   body, coral tail light). The statistics are printed on a paper slip, like a meter receipt, because
-   they are the evidence every answer is checked against. */
+/* ข้าวแกงลุงโต้ง: the same brand as the simulator page. A dark ground with the warm yellow of the
+   shop's bulbs as the one accent, and rounded cards. The statistics are printed on a paper slip, like
+   the shop's receipt, because they are the evidence every answer is checked against. */
 :root {
   color-scheme: dark;
-  --night: #081721;
-  --deck: #0d2230;
-  --deck-2: #153445;
-  --line: #21465a;
-  --cream: #f7efdc;
-  --muted: #9bb4bf;
-  --plate: #ffc533;
-  --plate-light: #ffd66b;
-  --plate-edge: #c98a00;
+  --night: #0a0e1a;
+  --deck: #12172a;
+  --deck-2: #1b2240;
+  --deck-3: #2a3358;
+  --line: rgb(255 255 255 / .13);
+  --cream: #f4f1e8;
+  --muted: #aeb7d0;
+  --plate: #ffc94a;
+  --plate-light: #ffe7a8;
+  --plate-edge: #b98a1e;
   --teal: #4cc9dc;
   --coral: #ff6b57;
   --stop: #dd3f2e;
-  --ink: #0d171c;
-  --ink-soft: #4d5a5f;
-  --display: "Chakra Petch", "Leelawadee UI", "Sukhumvit Set", system-ui, sans-serif;
+  --ink: #1a1408;
+  --ink-soft: #5a5142;
+  --display: "Mitr", "Anuphan", "Leelawadee UI", "Sukhumvit Set", system-ui, sans-serif;
   --body: "Anuphan", "Leelawadee UI", "Sukhumvit Set", system-ui, sans-serif;
   --ease-out: cubic-bezier(.16, 1, .3, 1);
-  --r: .5rem;
+  --r: 1rem;
   font-family: var(--body);
   background: var(--night);
   color: var(--cream);
@@ -41,59 +42,52 @@ button {
   min-height: 2.75rem;
   padding: .4rem 1.15rem;
   border: 0;
-  border-radius: var(--r);
+  border-radius: 999px;
   background: var(--plate);
-  box-shadow: 0 3px 0 var(--plate-edge);
+  box-shadow: 0 0 1.4rem color-mix(in srgb, var(--plate) 35%, transparent);
   color: var(--ink);
-  font: 700 .98rem/1.3 var(--display);
+  font: 600 1rem/1.3 var(--display);
   white-space: nowrap;
   cursor: pointer;
-  transition: transform .1s, box-shadow .1s, background-color .2s;
+  transition: transform .1s, box-shadow .2s, background-color .2s;
 }
 button:hover { background: var(--plate-light); }
-button:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--plate-edge); }
+button:active { transform: scale(.97); }
 button:focus-visible { outline: 2px solid var(--cream); outline-offset: 3px; }
 button:disabled { background: var(--deck-2); box-shadow: none; color: var(--muted); cursor: default; transform: none; }
-button.text-button { min-height: 0; padding: 0; background: none; box-shadow: none; color: var(--plate); font: 600 1rem/1.5 var(--body); white-space: normal; text-align: left; text-decoration: underline; text-underline-offset: .22em; }
+button.text-button { min-height: 0; padding: 0; border-radius: 0; background: none; box-shadow: none; color: var(--plate); font: 600 1rem/1.5 var(--body); white-space: normal; text-align: left; text-decoration: underline; text-underline-offset: .22em; }
 button.text-button:active { transform: none; }
 button.text-button:disabled { color: var(--muted); text-decoration: none; }
 
-.segments { display: flex; gap: 3px; min-width: 0; margin-left: auto; padding: 3px; border: 1px solid var(--line); border-radius: var(--r); }
+.segments { display: flex; gap: 3px; min-width: 0; margin-left: auto; padding: 4px; border: 1px solid var(--line); border-radius: 999px; background: var(--deck); }
 .segments label { position: relative; display: flex; flex: 1; cursor: pointer; }
 .segments input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
 /* Each option is tall enough to make the switch 2.75rem, the height of the simulator page's controls, so the top bar matches. */
-.segments span { display: flex; flex: 1; align-items: center; justify-content: center; min-height: calc(2.75rem - 8px); padding: .38rem .9rem; border-radius: calc(var(--r) - 3px); color: var(--muted); font: 600 .95rem/1.4 var(--display); text-align: center; white-space: nowrap; transition: background-color .2s, color .2s; }
+.segments span { display: flex; flex: 1; align-items: center; justify-content: center; min-height: calc(2.75rem - 10px); padding: .3rem 1rem; border-radius: 999px; color: var(--muted); font: 500 .95rem/1.4 var(--display); text-align: center; white-space: nowrap; transition: background-color .2s, color .2s; }
 .segments label:hover span { color: var(--cream); }
-.segments input:checked + span { background: var(--cream); color: var(--ink); }
+.segments input:checked + span { background: var(--deck-3); color: #fff; box-shadow: inset 0 0 0 1px var(--line); }
 .segments input:focus-visible + span { outline: 2px solid var(--plate); outline-offset: 2px; }
 
 /* ---- Top bar ---- */
 .topbar { display: flex; align-items: center; gap: 1rem; padding: .85rem 0; }
-.brand {
-  flex: none;
-  padding: 0 .8rem .1rem;
-  border-radius: .4rem;
-  background: var(--plate);
-  box-shadow: inset 0 0 0 2px var(--plate), inset 0 0 0 3.5px var(--ink), 0 3px 0 var(--plate-edge);
-  color: var(--ink);
-  font: 700 1.6rem/1.45 var(--display);
-}
-/* Tabs between the simulator and this page, after the name; the page in view carries the plate-yellow bar. */
-.page-tabs { display: flex; flex: none; gap: 1.1rem; padding-left: 1rem; border-left: 1px solid var(--line); }
+.uncle { flex: none; width: 3.2rem; height: 3.2rem; filter: drop-shadow(0 0 .8rem color-mix(in srgb, var(--plate) 55%, transparent)); }
+.brand-title { flex: none; }
+/* The shop's name carries the accent, as on the simulator page: white running into bulb yellow. */
+.wordmark { width: fit-content; background: linear-gradient(90deg, #fff, var(--plate)); -webkit-background-clip: text; background-clip: text; color: var(--plate-light); -webkit-text-fill-color: transparent; font: 600 1.5rem/1.25 var(--display); white-space: nowrap; }
+h1 { color: var(--plate); font: 500 .95rem/1.4 var(--display); white-space: nowrap; }
+/* Tabs between the simulator and this page: the same two pills as the tab bar of the app on that page. */
+.page-tabs { display: flex; flex: none; gap: 4px; padding: 4px; border-radius: 999px; background: var(--deck); }
 body[data-simulator="false"] .page-tabs { display: none; }
-.page-tabs a { padding: .3rem .1rem .2rem; border-bottom: 3px solid transparent; color: var(--muted); font: 600 1rem/1.4 var(--display); text-decoration: none; white-space: nowrap; }
+.page-tabs a { display: grid; place-items: center; min-height: 2.4rem; padding: 0 1.1rem; border-radius: 999px; color: var(--muted); font: 500 1rem/1.4 var(--display); text-decoration: none; white-space: nowrap; }
 .page-tabs a:hover { color: var(--cream); }
-.page-tabs a[aria-current="page"] { border-bottom-color: var(--plate); color: var(--cream); }
+.page-tabs a[aria-current="page"] { background: var(--plate); color: var(--ink); font-weight: 600; }
 .page-tabs a:focus-visible { outline: 2px solid var(--cream); outline-offset: 3px; }
-/* The name keeps the simulator page's width, so the tabs do not shift when the page changes. */
-.brand-title { flex: none; min-width: 19rem; }
-h1 { font: 600 1.1rem/1.4 var(--display); white-space: nowrap; }
-.brand-title p { color: var(--muted); font-size: .88rem; line-height: 1.45; }
+.brand-note { min-width: 0; color: var(--muted); font-size: .88rem; line-height: 1.45; }
 
 /* ---- Workspace: the conversation, and beside it the numbers it is answered from ---- */
 .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 23.5rem; gap: 1.25rem; min-height: 0; }
 
-.talk { display: flex; flex-direction: column; min-height: 0; overflow: hidden; border: 1px solid var(--line); border-radius: .75rem; background: var(--deck); }
+.talk { display: flex; flex-direction: column; min-height: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 1.6rem; background: var(--deck); }
 .talk-scroll { flex: 1; min-height: 0; padding: 1.4rem clamp(1rem, 3vw, 2rem) 1.6rem; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .talk-scroll > * { max-width: 44rem; }
 
@@ -102,7 +96,7 @@ h1 { font: 600 1.1rem/1.4 var(--display); white-space: nowrap; }
 .coach header { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .8rem; }
 .coach h3 { color: var(--teal); font: 600 1rem/1.5 var(--display); }
 .coach header p { color: var(--muted); font-size: .84rem; }
-.coach-text { margin-top: .5rem; color: #dfe6e2; font-size: .95rem; line-height: 1.65; }
+.coach-text { margin-top: .5rem; color: #dfe3ee; font-size: .95rem; line-height: 1.65; }
 .coach-text.is-collapsed { max-height: 7.4rem; overflow: hidden; -webkit-mask: linear-gradient(#000 55%, #0000); mask: linear-gradient(#000 55%, #0000); }
 .coach .text-button { margin-top: .45rem; font-size: .92rem; }
 .coach-text p + p, .coach-text ul + p, .coach-text p + ul { margin-top: .55rem; }
@@ -128,7 +122,7 @@ h1 { font: 600 1.1rem/1.4 var(--display); white-space: nowrap; }
 .starters ul { display: grid; justify-items: start; gap: .55rem; margin-top: .6rem; }
 
 .ask-form { display: flex; gap: .6rem; padding: .8rem; border-top: 1px solid var(--line); background: var(--night); }
-.ask-form input { flex: 1; min-width: 0; min-height: 2.75rem; padding: .4rem .9rem; border: 1px solid var(--line); border-radius: var(--r); background: var(--deck); color: var(--cream); font: inherit; font-size: 1rem; }
+.ask-form input { flex: 1; min-width: 0; min-height: 2.75rem; padding: .4rem 1.1rem; border: 1px solid var(--line); border-radius: 999px; background: var(--deck); color: var(--cream); font: inherit; font-size: 1rem; }
 .ask-form input::placeholder { color: var(--muted); }
 .ask-form input:focus-visible { outline: 2px solid var(--plate); outline-offset: 2px; border-color: transparent; }
 .ask-form input:disabled { opacity: .55; }
@@ -137,6 +131,7 @@ h1 { font: 600 1.1rem/1.4 var(--display); white-space: nowrap; }
 /* ---- The slip: statistics printed on paper ---- */
 .slip-column { min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .slip {
+  border-radius: 1.2rem 1.2rem 0 0;
   padding: 1.2rem 1.15rem 1.5rem;
   background: var(--cream);
   color: var(--ink);
@@ -150,16 +145,16 @@ h1 { font: 600 1.1rem/1.4 var(--display); white-space: nowrap; }
 .slip[data-state="error"] .slip-head p { color: #a3271a; font-weight: 600; }
 .slip-body { transition: opacity .25s; }
 .slip[aria-busy="true"] .slip-body { opacity: .3; }
-.slip section { margin-top: .9rem; padding-top: .7rem; border-top: 1.5px dashed rgb(13 23 28 / .35); }
+.slip section { margin-top: .9rem; padding-top: .7rem; border-top: 1.5px dashed rgb(26 20 8 / .35); }
 .slip h3 { font: 700 .95rem/1.4 var(--display); }
 .slip dl { margin-top: .25rem; }
 .slip dl div { display: flex; align-items: baseline; padding: .12rem 0; }
 /* dotted leader from the label to its value */
 .slip dt { display: flex; flex: 1 1 auto; align-items: baseline; min-width: 5.5rem; font-size: .88rem; line-height: 1.5; }
-.slip dt::after { content: ""; flex: 1; min-width: .8rem; margin: 0 .35rem; border-bottom: 1.5px dotted rgb(13 23 28 / .4); transform: translateY(-.28em); }
+.slip dt::after { content: ""; flex: 1; min-width: .8rem; margin: 0 .35rem; border-bottom: 1.5px dotted rgb(26 20 8 / .4); transform: translateY(-.28em); }
 .slip dd { max-width: 62%; font: 600 .92rem/1.5 var(--display); font-variant-numeric: tabular-nums; text-align: right; }
 .slip-empty { margin-top: .2rem; color: var(--ink-soft); font-size: .86rem; }
-.slip-foot { margin-top: 1rem; padding-top: .7rem; border-top: 1.5px dashed rgb(13 23 28 / .35); color: var(--ink-soft); font-size: .8rem; line-height: 1.5; }
+.slip-foot { margin-top: 1rem; padding-top: .7rem; border-top: 1.5px dashed rgb(26 20 8 / .35); color: var(--ink-soft); font-size: .8rem; line-height: 1.5; }
 
 @keyframes rise { from { opacity: 0; transform: translateY(.7rem); } }
 @keyframes dots { to { width: 1.1em; } }
@@ -169,10 +164,9 @@ h1 { font: 600 1.1rem/1.4 var(--display); white-space: nowrap; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; transition-duration: .01ms !important; }
 }
 
-/* ---- Narrower screens: the name loses its second line at the same width as on the simulator page ---- */
+/* ---- Narrower screens: the note beside the tabs goes first ---- */
 @media (max-width: 80rem) {
-  .brand-title { min-width: 10.75rem; }
-  .brand-title p { display: none; }
+  .brand-note { display: none; }
 }
 
 /* ---- The slip drops under the conversation and the page scrolls ---- */
@@ -192,5 +186,5 @@ h1 { font: 600 1.1rem/1.4 var(--display); white-space: nowrap; }
   .page { width: min(100% - 1.5rem, 40rem); }
   .segments { flex: 1 1 100%; }
   /* Beside the simulator the tab already names this page, so on a phone the name is kept for screen readers only. */
-  body[data-simulator="true"] .brand-title { position: absolute; width: 1px; min-width: 0; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  body[data-simulator="true"] h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }

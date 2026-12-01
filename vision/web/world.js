@@ -1,5 +1,5 @@
-// City layout and collision geometry for the driving simulator. Nothing here touches the page,
-// so the physics can be exercised outside a browser.
+// Village and campus layout and collision geometry for the driving simulator. Nothing here touches
+// the page, so the physics can be exercised outside a browser.
 
 const MAP_WIDTH = 308;
 const MAP_HEIGHT = 204;
@@ -9,11 +9,22 @@ export const HALF_WIDTH = 1;
 const KERB_WIDTH = .38;
 const BODY_REACH = Math.hypot(HALF_LENGTH, HALF_WIDTH);
 
-const start = { x: 150, y: 161 };
-const goal = { x: 257, y: 38 };
+// The shop is where the car sets off. Each drop point is the spot on the road in front of a
+// customer's house, and `house` is the side of the road (N, S, E or W) the house stands on.
+const shop = { x: 150, y: 161 };
+const dropPoints = [
+  { name: "บ้านป้าศรี", x: 60, y: 27, house: "S" },
+  { name: "บ้านตาชม", x: 85, y: 55, house: "W" },
+  { name: "บ้านครูนิด", x: 130, y: 59, house: "N" },
+  { name: "บ้านน้าหมาย", x: 203, y: 130, house: "W" },
+  { name: "บ้านยายแป้น", x: 260, y: 45, house: "E" },
+  { name: "บ้านพี่หนึ่ง", x: 100, y: 172, house: "S" },
+  { name: "บ้านผู้ใหญ่ชิด", x: 288, y: 85, house: "E" },
+  { name: "บ้านตาสม", x: 23, y: 110, house: "W" },
+];
 const roundabouts = [
   { x: 150, y: 105, inner: 11, outer: 24, landmark: "tree" },
-  { x: 257, y: 143, inner: 10, outer: 22, landmark: "skating" },
+  { x: 257, y: 143, inner: 10, outer: 22, landmark: "pond" },
 ];
 
 const horizontalRoads = [
@@ -249,13 +260,13 @@ const parks = [
   { x: 36, y: 109, w: 34, h: 42 },
 ];
 const landmarks = [
-  { x: 150, y: 105, label: "Tree Circle", kind: "tree" },
-  { x: 257, y: 143, label: "Skate Circle", kind: "skating" },
-  { x: 118, y: 141, label: "Pine Park", kind: "park" },
-  { x: 257, y: 38, label: "Holiday Market", kind: "goal" },
+  { x: 150, y: 105, label: "วงเวียนต้นไทร", kind: "tree" },
+  { x: 257, y: 143, label: "สระบัว", kind: "pond" },
+  { x: 118, y: 141, label: "สวนกล้วย", kind: "park" },
+  { ...shop, label: "ร้านลุงโต้ง", kind: "shop" },
 ];
 
-// Setback from the road leaves snowbanks, walkways and room for lights and trees.
+// Setback from the road leaves verges, walkways and room for trees.
 const lots = [
   [37, 36, 39, 42], [37, 184, 101, 15], [8, 34, 8, 111],
   [99, 36, 40, 16], [161, 37, 34, 15], [99, 74, 35, 15],
@@ -348,9 +359,11 @@ export function touchesCar(box, x, y, heading, margin = 0) {
     && Math.abs(-dx * fy + dy * fx) < HALF_WIDTH + w * Math.abs(fy) + h * Math.abs(fx);
 }
 
-const city = {
-  name: "เมืองคริสต์มาส", width: MAP_WIDTH, height: MAP_HEIGHT, roadHalf: ROAD_HALF,
-  roads, junctions, crossings, obstacles, parks, landmarks, buildings, treeSpots, start, goal,
+const village = {
+  name: "บ้านทุ่ง", width: MAP_WIDTH, height: MAP_HEIGHT, roadHalf: ROAD_HALF,
+  roads, junctions, crossings, obstacles, parks, landmarks, buildings, treeSpots, shop, dropPoints,
+  // The shop building stands beside the road, just north-west of where the car sets off.
+  shopLot: { x: 133.5, y: 150.5, w: 6.5, h: 9.5 },
   roundabouts, lampSpots, lightSpans, marketStalls, ...cityRoads,
 };
 
@@ -380,9 +393,18 @@ function chulaCampus() {
   ]);
   const roundabouts = [{ x: 210, y: 105, inner: 7, outer: 16, landmark: "flag" }];
   const geometry = roadGeometry({ width, height, roadHalf, roads, roundabouts });
-  const start = { x: 178, y: 466 };
+  const shop = { x: 178, y: 466 };
   const entry = { x: 178, y: 448 };
-  const goal = { x: 305, y: 166, label: "ถนนหน้าตึก" };
+  const gate = { x: 305, y: 166, label: "ถนนหน้าตึก" };
+  const dropPoints = [
+    { name: "ถนนหน้าตึก", x: 296, y: 166, house: "N" },
+    { name: "ทางตึกขาว", x: 112, y: 220, house: "S" },
+    { name: "ถนนไฮโซ", x: 330, y: 370, house: "S" },
+    { name: "ข้างเสาธง", x: 210, y: 58, house: "E" },
+    { name: "ลานฝั่งตะวันออก", x: 374, y: 190, house: "E" },
+    { name: "สนามฝั่งตะวันตก", x: 58, y: 240, house: "W" },
+    { name: "ริมสระน้ำ", x: 130, y: 41, house: "N" },
+  ];
   const parks = [
     { x: 77, y: 61, w: 116, h: 82 }, { x: 224, y: 59, w: 34, h: 79 },
     { x: 174, y: 183, w: 31, h: 61 }, { x: 72, y: 285, w: 66, h: 41 },
@@ -404,13 +426,13 @@ function chulaCampus() {
     { x: 329, y: 162.6, w: 1.15, h: 1.15, kind: "cone" },
   ];
   return {
-    name: "จุฬาฯ ฝั่งใหญ่", width, height, roadHalf, roads, junctions, roundabouts, start, entry, goal, parks, ponds,
+    name: "จุฬาฯ ฝั่งใหญ่", width, height, roadHalf, roads, junctions, roundabouts, shop, entry, gate, dropPoints, parks, ponds,
     buildings: makeBuildings(lots, geometry.isRoad), obstacles: campusObstacles, marketStalls: [],
     treeSpots: [...parkTrees(parks), [169, 459], [187, 461], [169, 439], [187, 439], [187, 428], [169, 424], [187, 403],
       [163, 388], [289, 157], [315, 157], [214, 279], [233, 280], [236, 331], [206, 358],
       [352, 177], [367, 192], [45, 330], [45, 355], [309, 356], [387, 355], [359, 383]],
     landmarks: [
-      { ...goal, kind: "goal" },
+      { ...gate, kind: "road" },
       { x: 210, y: 105, label: "วงเวียนเสาธงชาติ", kind: "tree" },
       { x: 267, y: 370, label: "ถนนไฮโซ", kind: "road" },
       { x: 105, y: 220, label: "ทางตึกขาว", kind: "road" },
@@ -425,4 +447,5 @@ function chulaCampus() {
   };
 }
 
-export const worlds = { city, campus: chulaCampus() };
+// The village keeps the key "city", which the map picker on the page already uses.
+export const worlds = { city: village, campus: chulaCampus() };
