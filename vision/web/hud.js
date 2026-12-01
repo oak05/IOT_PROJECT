@@ -213,7 +213,6 @@ export function attachHud(simulator) {
     startDrive();
     toggle.focus({ preventScroll: true });
   });
-  element("camera-empty").addEventListener("click", () => toggle.click());
   window.addEventListener("keydown", (event) => {
     if (driveCodes.has(event.code) && !event.ctrlKey && !event.metaKey && !event.altKey) startDrive();
   });
@@ -221,7 +220,28 @@ export function attachHud(simulator) {
     if (toggle.dataset.running === "true") startDrive();
   }).observe(toggle, { attributes: true, attributeFilter: ["data-running"] });
 
-  // ---- Command plate and the matching guide card ----
+  // ---- Switches: each one drives the select the app listens to ----
+  for (const group of document.querySelectorAll(".segments[data-for]")) {
+    const select = element(group.dataset.for);
+    group.addEventListener("change", ({ target }) => {
+      select.value = target.value;
+      select.dispatchEvent(new Event("change"));
+    });
+    // The app sets its starting values after this runs, so match the switch to them a moment later.
+    requestAnimationFrame(() => {
+      for (const option of group.querySelectorAll("input")) option.checked = option.value === select.value;
+    });
+  }
+
+  // ---- Camera box: take the shape of the picture the camera sends ----
+  const camera = element("camera");
+  const fitCamera = () => {
+    if (camera.videoWidth) element("camera-view").style.setProperty("--camera-ratio", `${camera.videoWidth} / ${camera.videoHeight}`);
+  };
+  camera.addEventListener("loadedmetadata", fitCamera);
+  camera.addEventListener("resize", fitCamera);
+
+  // ---- Command plate and the matching row of the guide ----
   function showCommand() {
     const command = plate.dataset.command;
     for (const card of cards) card.classList.toggle("is-active", card.dataset.cmd === command);
@@ -256,6 +276,7 @@ export function attachHud(simulator) {
 
   // ---- Finish screen ----
   const trip = { time: 0, top: 0, distance: 0, shown: false };
+  let trips = 0;
   element("finish-again").addEventListener("click", () => element("reset-course").click());
   element("reset-course").addEventListener("click", () => {
     if (stage.dataset.phase === "drive") restart(stage, "is-wiping");
@@ -265,6 +286,7 @@ export function attachHud(simulator) {
     // A short beat first, so the car is seen rolling over the line.
     setTimeout(() => {
       if (simulator.state !== "finished") return;
+      element("finish-run").textContent = ++trips;
       element("finish-time").textContent = clockText(trip.time);
       element("finish-distance").textContent = Math.floor(simulator.distance) + " ม.";
       element("finish-top").textContent = Math.round(trip.top) + " กม./ชม.";

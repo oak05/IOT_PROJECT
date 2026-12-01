@@ -1,27 +1,29 @@
-/* โบก: brand tokens. The colours come from the tuk-tuk in the scene — yellow hire plate,
-   teal body, coral tail light — on a petrol-blue night. */
+/* โบก: brand tokens. The colours come from the tuk-tuk in the scene (yellow hire plate, teal body,
+   coral tail light) and from the road signs beside it. Surfaces are flat and opaque, like signage. */
 :root {
   color-scheme: dark;
   --night: #081721;
   --deck: #0d2230;
-  --deck-2: #133041;
+  --deck-2: #153445;
   --line: #21465a;
   --cream: #f7efdc;
   --muted: #9bb4bf;
   --plate: #ffc533;
-  --plate-light: #ffd974;
+  --plate-light: #ffd66b;
   --plate-edge: #c98a00;
   --teal: #4cc9dc;
   --coral: #ff6b57;
   --coral-edge: #b93a2b;
+  --sign: #2c63c2;
+  --stop: #dd3f2e;
   --ink: #0d171c;
-  --glass: rgb(8 23 33 / .86);
-  --glass-line: rgb(247 239 220 / .16);
+  --hud-line: rgb(247 239 220 / .22);
   --display: "Chakra Petch", "Leelawadee UI", "Sukhumvit Set", system-ui, sans-serif;
   --body: "Anuphan", "Leelawadee UI", "Sukhumvit Set", system-ui, sans-serif;
   --ease-out: cubic-bezier(.16, 1, .3, 1);
   --ease-spring: cubic-bezier(.34, 1.56, .64, 1);
-  --pad: clamp(.6rem, 1.3vw, 1rem);
+  --r: .5rem;
+  --pad: clamp(.6rem, 1.2vw, .9rem);
   font-family: var(--body);
   background: var(--night);
   color: var(--cream);
@@ -30,178 +32,113 @@
 :root[data-theme="space"] {
   --night: #0a0920;
   --deck: #131133;
-  --deck-2: #1c1947;
+  --deck-2: #1e1b4b;
   --line: #322c6b;
   --muted: #aeacd8;
   --plate: #d9bcff;
-  --plate-light: #ecdcff;
+  --plate-light: #e8d6ff;
   --plate-edge: #7f5cc0;
   --teal: #8fb1ff;
-  --glass: rgb(12 10 36 / .86);
 }
 
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
-h1, h2, p, dl, dd, ul { margin: 0; }
-body {
-  margin: 0;
-  min-height: 100svh;
-  line-height: 1.6;
-  background:
-    radial-gradient(58rem 26rem at 88% -8rem, color-mix(in srgb, var(--plate) 13%, transparent), transparent 70%),
-    radial-gradient(46rem 24rem at -6% -6rem, color-mix(in srgb, var(--teal) 11%, transparent), transparent 70%),
-    var(--night);
-  background-repeat: no-repeat;
-  transition: background-color .8s;
-  -webkit-font-smoothing: antialiased;
-}
+h1, h2, p, dl, dd, ul, fieldset { margin: 0; }
+body { margin: 0; min-height: 100svh; line-height: 1.6; background: var(--night); transition: background-color .8s; -webkit-font-smoothing: antialiased; }
 .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
-.page { width: min(100% - 2.5rem, 88rem); margin: 0 auto; padding-bottom: 2rem; }
-
-/* The livery: three bands that run under the brand, the cockpit and the start screen. */
-.livery {
-  display: block;
-  height: 4px;
-  background: linear-gradient(90deg, var(--plate) 0 44%, var(--teal) 44% 78%, var(--coral) 78%);
-}
-
-.icon { width: 1.5rem; height: 1.5rem; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-.mark-plate { fill: var(--plate); }
-.mark-waves, .mark-frame { stroke: var(--ink); }
-.mark-wheels { fill: var(--ink); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.page { width: min(100% - 2.5rem, 94rem); margin: 0 auto; padding-bottom: 1.5rem; }
 
 kbd {
   display: inline-grid;
   place-items: center;
-  min-width: 1.7em;
-  height: 1.7em;
-  margin-right: .22em;
+  min-width: 1.65em;
+  height: 1.65em;
+  margin-right: .2em;
   padding: 0 .3em;
   border: 1px solid var(--line);
   border-bottom-width: 3px;
-  border-radius: .35em;
+  border-radius: .3em;
   background: var(--deck-2);
   color: var(--cream);
   font: 600 .82em/1 var(--display);
 }
 
-/* ---- Top bar ---- */
-.topbar { display: flex; align-items: center; gap: 1.1rem; padding: 1rem 0 .95rem; }
-.brand { display: flex; align-items: center; gap: .6rem; color: var(--cream); text-decoration: none; border-radius: .6rem; }
-.brand:focus-visible { outline: 2px solid var(--plate); outline-offset: 4px; }
-.brand-mark { width: 2.75rem; height: 2.75rem; flex: none; filter: drop-shadow(0 4px 0 var(--plate-edge)); }
-.brand-word { font: 700 2.15rem/1.3 var(--display); letter-spacing: .01em; }
-.brand-title { min-width: 0; padding-left: 1.1rem; border-left: 1px solid var(--line); }
-h1 { font: 600 1.1rem/1.4 var(--display); }
-.brand-title p { color: var(--muted); font-size: .9rem; line-height: 1.45; }
-.page-actions { display: flex; flex-wrap: wrap; align-items: stretch; justify-content: flex-end; gap: .55rem; margin-left: auto; }
-
-.field {
-  display: grid;
-  align-content: center;
-  min-height: 3rem;
-  padding: .28rem .2rem .2rem .8rem;
-  border: 1px solid var(--line);
-  border-radius: .7rem;
-  background: var(--deck);
-  transition: border-color .2s, background-color .2s;
-}
-.field:hover { border-color: color-mix(in srgb, var(--teal) 55%, var(--line)); }
-.field:focus-within { outline: 2px solid var(--plate); outline-offset: 2px; }
-.field > span { color: var(--muted); font-size: .72rem; line-height: 1.2; }
-.field select {
-  appearance: none;
-  min-width: 8.2rem;
-  padding: 0 1.8rem 0 0;
-  border: 0;
-  outline: 0;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='m1 1.5 5 5 5-5' fill='none' stroke='%239bb4bf' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") right .55rem center / .7rem no-repeat;
-  color: var(--cream);
-  font: 600 .98rem/1.5 var(--display);
-  cursor: pointer;
-}
-.field option { background: var(--deck); color: var(--cream); }
-
+/* ---- Buttons: one filled action per area, everything else outlined ---- */
 button {
-  position: relative;
-  min-height: 3rem;
-  padding: .5rem 1.2rem;
-  border: 1px solid transparent;
-  border-radius: .7rem;
-  background: linear-gradient(var(--plate-light), var(--plate));
+  min-height: 2.75rem;
+  padding: .4rem 1.15rem;
+  border: 0;
+  border-radius: var(--r);
+  background: var(--plate);
   box-shadow: 0 3px 0 var(--plate-edge);
   color: var(--ink);
-  font: 700 1rem/1.3 var(--display);
+  font: 700 .98rem/1.3 var(--display);
   white-space: nowrap;
   cursor: pointer;
-  transition: transform .12s var(--ease-out), box-shadow .12s var(--ease-out), filter .2s, border-color .2s, background-color .2s;
+  transition: transform .1s, box-shadow .1s, background-color .2s;
 }
-button:hover { filter: brightness(1.07); }
+button:hover { background: var(--plate-light); }
 button:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--plate-edge); }
 button:focus-visible { outline: 2px solid var(--cream); outline-offset: 3px; }
-button.secondary, .camera-button[data-running="true"] {
-  border-color: var(--line);
-  background: var(--deck);
-  box-shadow: 0 3px 0 rgb(0 0 0 / .35);
-  color: var(--cream);
-}
-button.secondary:hover, .camera-button[data-running="true"]:hover { border-color: color-mix(in srgb, var(--teal) 55%, var(--line)); filter: none; }
-button.secondary:active, .camera-button[data-running="true"]:active { box-shadow: 0 1px 0 rgb(0 0 0 / .35); }
-.camera-button { padding-left: 2.35rem; }
-.camera-button::before {
-  content: "";
-  position: absolute;
-  left: 1.05rem;
-  top: 50%;
-  width: .62rem;
-  height: .62rem;
-  border-radius: 50%;
-  background: currentColor;
-  transform: translateY(-50%);
-}
-.camera-button[data-running="true"]::before { background: var(--coral); animation: live-dot 1.4s ease-in-out infinite; }
+button.secondary, #camera-toggle[data-running="true"] { background: none; box-shadow: inset 0 0 0 1px var(--line); color: var(--cream); }
+button.secondary:hover, #camera-toggle[data-running="true"]:hover { background: none; box-shadow: inset 0 0 0 1px var(--muted); }
+button.secondary:active, #camera-toggle[data-running="true"]:active { transform: none; }
+button.text-button { min-height: 0; padding: 0; background: none; box-shadow: none; color: var(--plate); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: .22em; }
+button.text-button:active { transform: none; }
 
-/* ---- Cockpit: the stage with the telemetry deck attached below ---- */
-.cockpit {
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 1.4rem;
-  background: var(--deck);
-  box-shadow: 0 2.5rem 5rem -2.5rem rgb(0 0 0 / .8);
+/* ---- Top bar ---- */
+.topbar { display: flex; align-items: center; gap: 1rem; padding: .85rem 0; }
+/* The logo is a hire-vehicle plate, the same object the command readout uses. */
+.brand {
+  flex: none;
+  padding: 0 .8rem .1rem;
+  border-radius: .4rem;
+  background: var(--plate);
+  box-shadow: inset 0 0 0 2px var(--plate), inset 0 0 0 3.5px var(--ink), 0 3px 0 var(--plate-edge);
+  color: var(--ink);
+  font: 700 1.6rem/1.45 var(--display);
+  text-decoration: none;
 }
+.brand:focus-visible { outline: 2px solid var(--cream); outline-offset: 3px; }
+.brand-title { min-width: 0; }
+h1 { font: 600 1.1rem/1.4 var(--display); }
+.brand-title p { color: var(--muted); font-size: .88rem; line-height: 1.45; }
+.page-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .6rem; margin-left: auto; }
+
+/* Two-way choices are switches, with both options in view. */
+.segments { display: flex; gap: 3px; min-width: 0; padding: 3px; border: 1px solid var(--line); border-radius: var(--r); }
+.segments label { position: relative; flex: 1; cursor: pointer; }
+.segments input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.segments span { display: block; padding: .38rem .8rem; border-radius: calc(var(--r) - 3px); color: var(--muted); font: 600 .95rem/1.4 var(--display); text-align: center; white-space: nowrap; transition: background-color .2s, color .2s; }
+.segments label:hover span { color: var(--cream); }
+.segments input:checked + span { background: var(--cream); color: var(--ink); }
+.segments input:focus-visible + span { outline: 2px solid var(--plate); outline-offset: 2px; }
+
+/* ---- Workspace: the road on the left, what the camera sees and how to drive on the right ---- */
+.workspace { display: grid; grid-template-columns: minmax(0, 1fr) 23rem; align-items: start; gap: 1rem; }
+.main-column { min-width: 0; }
+.road-column { overflow: hidden; border: 1px solid var(--line); border-radius: .75rem; background: var(--deck); }
 .race-view {
   position: relative;
   isolation: isolate;
-  height: clamp(27rem, calc(100svh - 15.5rem), 47rem);
+  height: clamp(26rem, calc(100svh - 10.4rem), 47rem);
   overflow: hidden;
   background: linear-gradient(#355c77 0%, #52778a 10%, #6b8e98 24%, #9caaa5 41%, #aeb1a1 56%, #455e52 100%);
 }
 #race-canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
-.sky {
-  position: absolute;
-  inset: 0 0 auto;
-  z-index: -1;
-  height: 44%;
-  background-repeat: repeat-x;
-  image-rendering: pixelated;
-}
+.sky { position: absolute; inset: 0 0 auto; z-index: -1; height: 44%; background-repeat: repeat-x; image-rendering: pixelated; }
 #space-sky { display: none; position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; object-fit: cover; object-position: center top; image-rendering: pixelated; }
 .race-view[data-theme="space"] { background: #141a39; }
 .race-view[data-theme="space"] #space-sky { display: block; }
 .race-view[data-theme="space"] .sky { display: none; }
 
-/* Soft edge darkening, so the HUD reads on bright sky and the eye stays on the road. */
-.race-view::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  background: radial-gradient(115% 95% at 50% 46%, transparent 52%, rgb(4 14 20 / .5));
-  pointer-events: none;
-}
 .fx { position: absolute; z-index: 1; pointer-events: none; }
 /* Speed lines, drawn by hud.js at the same chunky pixel size as the road. */
 .fx-speed { inset: 0; width: 100%; height: 100%; image-rendering: pixelated; }
+.fx-brake { inset: 0; box-shadow: inset 0 -2.4rem 2.4rem -2.1rem var(--coral); opacity: 0; transition: opacity .35s; }
+.race-view[data-brake="true"] .fx-brake { opacity: .85; transition-duration: .08s; }
+.race-view.is-jolted .hud { animation: jolt .38s linear; }
 /* The livery sweeps across the stage when a drive starts or the course is reset. */
 .wipe {
   position: absolute;
@@ -212,24 +149,11 @@ button.secondary:active, .camera-button[data-running="true"]:active { box-shadow
   pointer-events: none;
 }
 .race-view.is-wiping .wipe { animation: wipe .8s cubic-bezier(.7, 0, .3, 1) both; }
-.fx-brake {
-  inset: 0;
-  box-shadow: inset 0 -2.6rem 2.6rem -2.2rem color-mix(in srgb, var(--coral) 80%, transparent), inset 0 0 0 2px color-mix(in srgb, var(--coral) 45%, transparent);
-  opacity: 0;
-  transition: opacity .35s;
-}
-.race-view[data-brake="true"] .fx-brake { opacity: 1; transition-duration: .08s; }
-.race-view.is-jolted .hud { animation: jolt .38s linear; }
 
 /* ---- HUD ---- */
 .hud { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
-.hud > * { pointer-events: auto; }
 .race-view[data-phase="idle"] .hud { visibility: hidden; }
-.mini-map, .camera-inset, .cluster, .race-alert, .clip-hold {
-  border: 1px solid var(--glass-line);
-  background: var(--glass);
-  box-shadow: 0 1rem 2rem -1rem rgb(0 0 0 / .7);
-}
+.mini-map, .cluster, .race-alert, .clip-hold { border: 1px solid var(--hud-line); border-radius: var(--r); background: var(--night); }
 
 /* The command readout is a Thai hire-vehicle plate: yellow while driving, a red plate when stopped. */
 .plate {
@@ -240,34 +164,21 @@ button.secondary:active, .camera-button[data-running="true"]:active { box-shadow
   justify-items: center;
   min-width: 10.2rem;
   padding: .3rem 1.5rem .62rem;
-  border-radius: .55rem;
-  background: linear-gradient(var(--plate-light), var(--plate) 70%);
-  box-shadow: inset 0 0 0 3px var(--plate), inset 0 0 0 4.5px var(--ink), 0 5px 0 var(--plate-edge), 0 1.2rem 1.6rem -.6rem rgb(0 0 0 / .65);
+  border-radius: .45rem;
+  background: var(--plate);
+  box-shadow: inset 0 0 0 3px var(--plate), inset 0 0 0 4.5px var(--ink), 0 5px 0 var(--plate-edge);
   color: var(--ink);
   transform-origin: 50% 0;
-  transition: background-color .2s;
 }
-.plate::before, .plate::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  width: .34rem;
-  height: .34rem;
-  border-radius: 50%;
-  background: var(--ink);
-  opacity: .55;
-}
+.plate::before, .plate::after { content: ""; position: absolute; top: 50%; width: .34rem; height: .34rem; border-radius: 50%; background: var(--ink); opacity: .55; }
 .plate::before { left: .62rem; }
 .plate::after { right: .62rem; }
 .plate strong { font: 700 1.75rem/1.42 var(--display); }
-.plate span { font: 600 .7rem/1 var(--display); letter-spacing: .26em; margin-right: -.26em; }
-.plate[data-command="STOP"] {
-  --plate: var(--coral);
-  --plate-light: #ff9383;
-  --plate-edge: var(--coral-edge);
-}
+.plate span { margin-right: -.26em; font: 600 .7rem/1 var(--display); letter-spacing: .26em; }
+.plate[data-command="STOP"] { --plate: var(--coral); --plate-edge: var(--coral-edge); }
 .plate.is-stamped { animation: plate-stamp .42s var(--ease-spring); }
 
+/* Warnings borrow the yellow diamond of a road warning sign and the stripes of a barrier. */
 .race-alert {
   position: absolute;
   top: var(--pad);
@@ -276,308 +187,189 @@ button.secondary:active, .camera-button[data-running="true"]:active { box-shadow
   align-items: center;
   gap: .7rem;
   width: max-content;
-  max-width: min(30rem, calc(100% - 23rem));
-  padding: .5rem 1rem .5rem .6rem;
+  max-width: min(27rem, calc(100% - 27rem));
+  padding: .45rem 1rem .45rem 1.15rem;
   overflow: hidden;
-  border-radius: .8rem;
-  color: var(--cream);
   line-height: 1.35;
   translate: -50% 0;
-  animation: alert-in .45s var(--ease-spring);
+  animation: alert-in .4s var(--ease-spring);
 }
-/* A running hazard strip along the top of every warning. */
-.race-alert::after {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto;
-  height: 4px;
-  background: repeating-linear-gradient(-45deg, var(--plate) 0 8px, var(--ink) 8px 16px);
-  background-size: 22.63px 100%;
-  animation: hazard .6s linear infinite;
-}
+.race-alert::after { content: ""; position: absolute; inset: 0 auto 0 0; width: .45rem; background: repeating-linear-gradient(-45deg, #ffc533 0 6px, var(--ink) 6px 12px); }
 .race-alert::before {
-  content: "!";
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 2rem;
-  height: 2rem;
-  border-radius: .5rem;
-  background: var(--plate);
-  color: var(--ink);
-  font: 700 1.2rem/1 var(--display);
-}
-.race-alert b { display: block; font: 700 1.02rem/1.35 var(--display); }
-.race-alert small { display: block; color: var(--muted); font-size: .86rem; }
-.race-alert[data-state="pedestrian"]::before { content: ""; background: var(--plate) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230d171c' stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='13' cy='4.5' r='1.6' fill='%230d171c'/%3E%3Cpath d='m9 21 2.5-6.5L9.5 12l1-4.5 3 1.5 1.5 3 3 1M11.5 8 8 9.5 7 13m6 3 2.5 5'/%3E%3C/svg%3E") center / 1.35rem no-repeat; }
-.race-alert[data-state="timeout"]::before { background: var(--coral); }
-.race-alert[data-state="timeout"]::after { background-image: repeating-linear-gradient(-45deg, var(--coral) 0 8px, var(--ink) 8px 16px); }
-.race-alert[data-state="finished"] { display: none; }
-
-.clip-hold {
-  position: absolute;
-  top: calc(var(--pad) + 5.6rem);
-  left: var(--pad);
-  display: flex;
-  align-items: center;
-  gap: .6rem;
-  max-width: 14rem;
-  padding: .45rem .8rem .45rem .5rem;
-  border-color: #b9a4ff80;
-  border-radius: 999px;
-  color: #ece6ff;
-  font-size: .82rem;
-  line-height: 1.3;
-  animation: hold-in .3s var(--ease-out);
-}
-.clip-hold progress { position: absolute; width: 1px; height: 1px; opacity: 0; }
-.hold-ring {
-  --hold: 0;
+  content: "";
   flex: none;
   width: 2.3rem;
   height: 2.3rem;
-  border-radius: 50%;
-  background:
-    radial-gradient(closest-side, #1a1740 72%, transparent 74%),
-    conic-gradient(#c9b3ff calc(var(--hold) * 360deg), #c9b3ff33 0);
-  box-shadow: 0 0 calc(var(--hold) * 1.4rem) #b79bffaa;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cpath d='M24 3 45 24 24 45 3 24z' fill='%23ffc533' stroke='%230d171c' stroke-width='3' stroke-linejoin='round'/%3E%3Cpath d='M24 14v13' stroke='%230d171c' stroke-width='4.5' stroke-linecap='round'/%3E%3Ccircle cx='24' cy='34' r='2.6' fill='%230d171c'/%3E%3C/svg%3E") center / contain no-repeat;
 }
+.race-alert[data-state="pedestrian"]::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cpath d='M24 3 45 24 24 45 3 24z' fill='%23ffc533' stroke='%230d171c' stroke-width='3' stroke-linejoin='round'/%3E%3Cg fill='none' stroke='%230d171c' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='25' cy='13.5' r='2' fill='%230d171c'/%3E%3Cpath d='m20 36 3-8-2.5-3.5 1.2-6 4 2 2 4 3.5 1.2M22 18.5l-4 2-1 4.5m7 5 3 6'/%3E%3C/g%3E%3C/svg%3E"); }
+.race-alert b { display: block; font: 700 1rem/1.35 var(--display); }
+.race-alert small { display: block; color: var(--muted); font-size: .85rem; }
+.race-alert[data-state="finished"] { display: none; }
 
-.inset-bar { display: flex; align-items: center; justify-content: space-between; gap: .5rem; min-width: 0; padding: .32rem .7rem; }
-.inset-bar strong { font: 600 .84rem/1.4 var(--display); }
-.inset-bar span { color: var(--muted); font-size: .78rem; }
-.mini-map { position: absolute; top: var(--pad); right: var(--pad); width: clamp(10rem, 21%, 16.5rem); overflow: hidden; border-radius: .9rem; }
+.clip-hold { position: absolute; top: calc(var(--pad) + 5.6rem); left: var(--pad); display: flex; align-items: center; gap: .6rem; max-width: 14rem; padding: .4rem .8rem .4rem .45rem; border-color: #b9a4ff80; color: #ece6ff; font-size: .82rem; line-height: 1.3; animation: hold-in .3s var(--ease-out); }
+.clip-hold progress { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.hold-ring { --hold: 0; flex: none; width: 2.2rem; height: 2.2rem; border-radius: 50%; background: radial-gradient(closest-side, var(--night) 70%, transparent 72%), conic-gradient(#c9b3ff calc(var(--hold) * 360deg), #c9b3ff33 0); }
+
+.mini-map { position: absolute; top: var(--pad); right: var(--pad); width: clamp(9.5rem, 23%, 15rem); overflow: hidden; }
 .mini-map canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; }
-.goal-bar { display: flex; align-items: center; gap: .4rem; padding: .3rem .7rem .36rem; color: var(--muted); font-size: .78rem; line-height: 1.4; }
-.goal-bar strong { margin-left: auto; color: var(--cream); font: 600 .9rem/1.4 var(--display); font-variant-numeric: tabular-nums; }
-.goal-arrow { flex: none; width: 1.05rem; height: 1.05rem; fill: var(--plate); transform: rotate(calc(var(--bearing, 0) * 1rad)); }
-.north::before { content: ""; display: inline-block; width: 0; height: 0; margin-right: .35rem; border: .28rem solid transparent; border-top: 0; border-bottom: .5rem solid var(--coral); }
+.map-facts { padding: .2rem .65rem .3rem; }
+.map-facts div, .trip div { display: flex; align-items: baseline; justify-content: space-between; gap: .6rem; }
+.map-facts dt, .trip dt { display: flex; align-items: center; gap: .35rem; color: var(--muted); font-size: .8rem; line-height: 1.5; }
+.map-facts dd, .trip dd { font: 600 .92rem/1.5 var(--display); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.goal-arrow { flex: none; width: 1rem; height: 1rem; fill: var(--plate); transform: rotate(calc(var(--bearing, 0) * 1rad)); }
 
-.camera-inset {
-  position: absolute;
-  left: var(--pad);
-  bottom: var(--pad);
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  width: 35.3553%;
-  height: 35.3553%;
-  overflow: hidden;
-  border-radius: .9rem;
-  transition: border-color .3s;
-}
-.camera-inset:has(.view[data-live="true"]) { border-color: color-mix(in srgb, var(--teal) 70%, transparent); }
-/* With the camera off the inset folds down to a single prompt and leaves the road clear. */
-.camera-inset:not(:has(.view[data-live="true"])) { width: auto; height: auto; }
-.camera-state { display: inline-flex; align-items: center; gap: .4rem; }
-.camera-state::before { content: ""; width: .5rem; height: .5rem; border-radius: 50%; background: currentColor; opacity: .6; }
-.camera-state[data-live="true"] { color: var(--teal); }
-.camera-state[data-live="true"]::before { opacity: 1; animation: live-dot-inline 1.4s ease-in-out infinite; }
-.view { position: relative; display: grid; place-items: center; overflow: hidden; background: #050d12; }
-.view video, .view canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; visibility: hidden; pointer-events: none; }
-.view video { transform: scaleX(-1); }
-.view[data-live="true"] video, .view[data-live="true"] canvas { visibility: visible; }
-/* Corner brackets, like a viewfinder. */
-.view[data-live="true"]::after {
-  content: "";
-  position: absolute;
-  inset: .5rem;
-  background:
-    linear-gradient(var(--teal) 0 0) 0 0 / 1rem 2px, linear-gradient(var(--teal) 0 0) 0 0 / 2px 1rem,
-    linear-gradient(var(--teal) 0 0) 100% 0 / 1rem 2px, linear-gradient(var(--teal) 0 0) 100% 0 / 2px 1rem,
-    linear-gradient(var(--teal) 0 0) 0 100% / 1rem 2px, linear-gradient(var(--teal) 0 0) 0 100% / 2px 1rem,
-    linear-gradient(var(--teal) 0 0) 100% 100% / 1rem 2px, linear-gradient(var(--teal) 0 0) 100% 100% / 2px 1rem;
-  background-repeat: no-repeat;
-  opacity: .8;
-  pointer-events: none;
-}
-.camera-empty {
-  display: flex;
-  align-items: center;
-  gap: .55rem;
-  min-height: 0;
-  padding: .55rem .9rem .6rem .75rem;
-  border: 0;
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
-  color: var(--cream);
-  font: 600 .92rem/1.3 var(--display);
-}
-.camera-empty:hover { color: var(--plate); filter: none; }
-.camera-empty:active { transform: none; box-shadow: none; }
-.camera-empty .icon { color: var(--plate); }
-
-.cluster {
-  position: absolute;
-  right: var(--pad);
-  bottom: var(--pad);
-  display: grid;
-  grid-template-columns: auto auto;
-  align-items: end;
-  gap: 0 .2rem;
-  padding: .55rem .9rem .6rem .7rem;
-  border-radius: 1.1rem;
-}
-.steer { width: 3.6rem; margin-bottom: .55rem; }
+.cluster { position: absolute; right: var(--pad); bottom: var(--pad); display: grid; grid-template-columns: auto auto; align-items: end; gap: 0 .2rem; padding: .5rem .85rem .45rem .7rem; }
+.steer { width: 3.4rem; margin-bottom: .5rem; }
 .steer svg { display: block; fill: none; stroke: var(--cream); stroke-width: 4.5; stroke-linecap: round; transform: rotate(calc(var(--steer, 0) * 110deg)); }
-.steer-hub { fill: var(--deck-2); stroke-width: 3.5; }
+.steer-hub { fill: var(--night); stroke-width: 3.5; }
 .steer-top { stroke: var(--plate); stroke-width: 5; }
-.race-speed { position: relative; display: grid; justify-items: center; width: 11.4rem; }
+.race-speed { position: relative; display: grid; justify-items: center; width: 10.8rem; }
 .gauge { display: block; width: 100%; overflow: visible; }
-.gauge path { fill: none; stroke-linecap: butt; }
-.gauge-track { stroke: rgb(247 239 220 / .13); stroke-width: 11; }
-.gauge-ticks { stroke: var(--night); stroke-width: 11; stroke-dasharray: .7 4.3; stroke-dashoffset: -4.3; }
-.gauge-fill { stroke: url(#gauge-ink); stroke-width: 11; stroke-dasharray: 100; stroke-dashoffset: 100; }
+.gauge path { fill: none; stroke-width: 11; }
+.gauge-track { stroke: rgb(247 239 220 / .14); }
+/* The last stretch of the dial is marked red, like the limit on a real one. */
+.gauge-redline { stroke: var(--coral); stroke-dasharray: 26 100; stroke-dashoffset: -74; opacity: .55; }
+.gauge-fill { stroke: var(--teal); stroke-dasharray: 100; stroke-dashoffset: 100; }
+.gauge-ticks { stroke: var(--night); stroke-dasharray: .7 4.3; stroke-dashoffset: -4.3; }
 .gauge-marker { transform-origin: 100px 100px; transform: rotate(-30deg); }
 .gauge-marker circle { fill: var(--cream); stroke: var(--night); stroke-width: 3.5; }
-.race-speed strong { position: absolute; top: 31%; font: italic 700 3.1rem/1.1 var(--display); font-variant-numeric: tabular-nums; }
-.race-speed > span { position: absolute; top: 68%; color: var(--muted); font: 500 .78rem/1.2 var(--display); }
-.course-progress { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 1rem; padding-top: .45rem; border-top: 1px solid var(--glass-line); }
-.course-progress dt { color: var(--muted); font-size: .72rem; line-height: 1.3; }
-.course-progress dd { font: 600 .98rem/1.35 var(--display); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.race-speed strong { position: absolute; top: 31%; font: italic 700 3rem/1.1 var(--display); font-variant-numeric: tabular-nums; }
+.race-speed > span { position: absolute; top: 69%; color: var(--muted); font: 500 .78rem/1.2 var(--display); }
+.trip { grid-column: 1 / -1; display: flex; gap: 1.2rem; justify-content: space-between; padding-top: .3rem; border-top: 1px solid var(--hud-line); }
+.trip div { gap: .45rem; }
 
-/* HUD pieces roll in from their own edges when the drive starts. */
+/* HUD pieces roll in from their own edges once the livery wipe has passed. */
 .race-view[data-phase="drive"] .plate { animation: from-left .7s .4s var(--ease-out) both; }
 .race-view[data-phase="drive"] .plate.is-stamped { animation: plate-stamp .42s var(--ease-spring); }
 .race-view[data-phase="drive"] .mini-map { animation: from-right .7s .48s var(--ease-out) both; }
-.race-view[data-phase="drive"] .camera-inset { animation: from-left .7s .56s var(--ease-out) both; }
-.race-view[data-phase="drive"] .cluster { animation: from-right .7s .64s var(--ease-out) both; }
+.race-view[data-phase="drive"] .cluster { animation: from-right .7s .58s var(--ease-out) both; }
 
-/* ---- Start screen ---- */
-.ignition, .finish {
+/* ---- Start screen: a slanted title block that leaves the tuk-tuk in view ---- */
+.ignition {
   position: absolute;
   inset: 0;
   z-index: 4;
   display: grid;
-  place-items: center;
-  padding: 1rem;
-}
-.ignition {
-  background: radial-gradient(90% 80% at 50% 45%, rgb(8 23 33 / .46), rgb(8 23 33 / .92));
-  backdrop-filter: blur(5px);
+  align-items: center;
+  background: linear-gradient(105deg, var(--night) 0 43%, var(--plate) 43% 44.7%, var(--teal) 44.7% 45.8%, var(--coral) 45.8% 46.5%, transparent 46.5%);
   /* Hidden in one step, at the moment the livery wipe covers the stage. */
   transition: visibility 0s .4s;
 }
 .ignition.is-leaving { visibility: hidden; }
-.ignition-body { display: grid; justify-items: center; max-width: 34rem; text-align: center; }
-.ignition-body::before, .ignition-body::after {
-  content: "";
-  grid-area: 1 / 1;
-  width: 4.4rem;
-  height: 4.4rem;
-  border: 2px solid var(--plate);
-  border-radius: 1.4rem;
-  opacity: 0;
-  animation: ring-out 2.8s 1s var(--ease-out) infinite;
-}
-.ignition-body::after { animation-delay: 1.9s; }
-.ignition-mark { grid-area: 1 / 1; position: relative; width: 4.4rem; height: 4.4rem; filter: drop-shadow(0 6px 0 var(--plate-edge)); animation: mark-drop .7s var(--ease-spring) both; }
-.ignition-word { display: flex; margin-top: .3rem; font: 700 clamp(4.5rem, 12vw, 7.4rem)/1.25 var(--display); color: var(--plate); text-shadow: 0 .07em 0 var(--plate-edge), 0 .5rem 2.2rem rgb(0 0 0 / .5); }
-.ignition-word span { animation: letter-up .7s var(--ease-spring) both; }
-.ignition-word span:nth-child(1) { animation-delay: .12s; }
-.ignition-word span:nth-child(2) { animation-delay: .2s; }
-.ignition-word span:nth-child(3) { animation-delay: .28s; }
-.ignition .livery { width: min(19rem, 70%); height: 6px; margin-top: -.3rem; border-radius: 3px; transform-origin: 0 50%; animation: stripe-sweep .7s .45s var(--ease-out) both; }
-.ignition h2 { margin-top: 1.15rem; font: 600 1.55rem/1.4 var(--display); animation: rise .6s .6s var(--ease-out) both; }
-.ignition-lead { max-width: 27rem; text-wrap: balance; margin-top: .3rem; color: color-mix(in srgb, var(--cream) 82%, var(--muted)); animation: rise .6s .68s var(--ease-out) both; }
-.ignition-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: .7rem; margin-top: 1.35rem; animation: rise .6s .78s var(--ease-out) both; }
-.ignition-actions button { min-height: 3.3rem; padding-inline: 1.5rem; font-size: 1.08rem; }
-.ignition-actions .camera-button { padding-left: 2.7rem; }
-.ignition-actions .camera-button::before { left: 1.3rem; }
-.keys-hint { margin-top: 1rem; color: var(--muted); font-size: .9rem; animation: rise .6s .88s var(--ease-out) both; }
-.keys-hint span { margin-left: .3rem; }
+.ignition-body { display: grid; justify-items: start; width: min(31%, 20rem); margin-left: clamp(1.2rem, 3.2vw, 2.6rem); }
+.ignition-word { display: flex; font: 700 clamp(4rem, 8.4vw, 6.4rem)/1.2 var(--display); color: var(--plate); text-shadow: 0 .06em 0 var(--plate-edge); }
+.ignition-word span { animation: letter-up .6s var(--ease-spring) both; }
+.ignition-word span:nth-child(2) { animation-delay: .07s; }
+.ignition-word span:nth-child(3) { animation-delay: .14s; }
+.ignition h2 { font: 600 1.45rem/1.4 var(--display); animation: rise .5s .3s var(--ease-out) both; }
+.ignition-lead { margin-top: .25rem; color: var(--muted); animation: rise .5s .36s var(--ease-out) both; }
+.ignition-body > button { min-height: 3.2rem; margin-top: 1.2rem; padding-inline: 1.7rem; font-size: 1.08rem; animation: rise .5s .44s var(--ease-out) both; }
+.ignition-keys { margin-top: 1rem; color: var(--muted); font-size: .9rem; animation: rise .5s .52s var(--ease-out) both; }
 
-/* ---- Finish screen ---- */
-.finish { background: radial-gradient(80% 80% at 50% 50%, rgb(8 23 33 / .35), rgb(8 23 33 / .8)); animation: fade-in .4s both; }
+/* ---- Finish screen: a paper ticket for the trip ---- */
+.finish { position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; padding: 1rem; background: rgb(8 23 33 / .6); animation: fade-in .4s both; }
 #confetti { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.finish-card {
+.ticket {
+  --punch: radial-gradient(.34rem at 50% 0, #0000 96%, #000) 50% 0 / .95rem 51% repeat-x, radial-gradient(.34rem at 50% 100%, #0000 96%, #000) 50% 100% / .95rem 51% repeat-x;
   position: relative;
-  display: grid;
-  justify-items: center;
-  width: min(100%, 26rem);
-  padding: 0 1.6rem 1.5rem;
-  overflow: hidden;
-  border: 1px solid var(--glass-line);
-  border-radius: 1.3rem;
-  background: var(--glass);
-  box-shadow: 0 2rem 4rem -1.5rem rgb(0 0 0 / .8);
-  backdrop-filter: blur(12px);
-  text-align: center;
-  animation: card-pop .6s .1s var(--ease-spring) both;
+  width: min(100%, 19.5rem);
+  padding: 1.45rem 1.4rem 1.5rem;
+  background: var(--cream);
+  color: var(--ink);
+  -webkit-mask: var(--punch);
+  mask: var(--punch);
+  rotate: -2deg;
+  animation: ticket-in .55s .1s var(--ease-spring) both;
 }
-.checker {
-  justify-self: stretch;
-  height: 1.1rem;
-  margin: 0 -1.6rem 1.1rem;
-  background: repeating-conic-gradient(var(--cream) 0 25%, var(--ink) 0 50%) 0 0 / 1.1rem 1.1rem;
-}
-.finish h2 { font: 700 2.1rem/1.4 var(--display); color: var(--plate); }
-.finish-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; width: 100%; margin: .9rem 0 1.25rem; }
-.finish-stats div { padding: .5rem .3rem .55rem; border-radius: .7rem; background: rgb(247 239 220 / .07); }
-.finish-stats dt { color: var(--muted); font-size: .78rem; }
-.finish-stats dd { font: 700 1.15rem/1.4 var(--display); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ticket-head { display: flex; justify-content: space-between; font: 600 .86rem/1.4 var(--display); }
+.ticket-head span:first-child { font-weight: 700; }
+.ticket h2 { margin: .15rem 0 .65rem; font: 700 1.8rem/1.35 var(--display); }
+.ticket-rows { display: grid; gap: .15rem; padding: .55rem 0 .6rem; border-block: 2px dashed rgb(13 23 28 / .35); }
+.ticket-rows div { display: flex; align-items: baseline; gap: .5rem; }
+.ticket-rows dt { display: flex; flex: 1; align-items: baseline; gap: .5rem; }
+.ticket-rows dt::after { content: ""; flex: 1; border-bottom: 2px dotted rgb(13 23 28 / .4); }
+.ticket-rows dd { font: 700 1.1rem/1.5 var(--display); font-variant-numeric: tabular-nums; }
+.ticket button { width: 100%; margin-top: 1rem; background: var(--ink); box-shadow: 0 3px 0 rgb(13 23 28 / .35); color: var(--cream); }
+.ticket button:hover { background: #1c2b33; }
+.ticket button:focus-visible { outline-color: var(--ink); }
 
 .clip-overlay { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; overflow: hidden; background: #05070d; animation: fade-in .35s both; }
 .clip-overlay video { display: block; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
 #clip-close, #clip-play { position: absolute; z-index: 1; }
-#clip-close { top: .8rem; right: .8rem; }
+#clip-close { top: .8rem; right: .8rem; background: var(--night); }
 #clip-play { left: 50%; top: 50%; transform: translate(-50%, -50%); }
 
-/* ---- Telemetry deck ---- */
-.cockpit > .livery { height: 3px; }
-.error { margin: 0; padding: .7rem 1.1rem; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--coral) 14%, var(--deck)); color: #ffd2ca; }
-.telemetry { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)) minmax(19rem, 1.9fr); gap: 1px; background: var(--line); }
-.telemetry > div { min-width: 0; padding: .7rem 1rem .8rem; background: var(--deck); }
-.telemetry dt { color: var(--muted); font-size: .78rem; line-height: 1.4; }
-.telemetry dd { margin-top: .12rem; font: 600 1.02rem/1.45 var(--display); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.telemetry code { padding: .05rem .4rem; border-radius: .3rem; background: var(--deck-2); color: var(--teal); font: 600 .8rem/1 var(--display); }
-.packet dd { color: color-mix(in srgb, var(--cream) 88%, var(--teal)); font-size: .9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rear-wheels { display: grid; gap: .22rem; }
-.rear-wheels > span { display: grid; grid-template-columns: 1.9rem minmax(1.5rem, 1fr) auto; align-items: center; gap: .4rem; font-size: .82rem; }
-.rear-wheels i { color: var(--muted); font-style: normal; font-weight: 400; font-family: var(--body); }
-.rear-wheels strong { min-width: 3.4rem; font-weight: 600; }
+/* ---- What is being sent to the car ---- */
+.outbox { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .4rem 2rem; padding: .6rem 1rem .65rem; border-top: 1px solid var(--line); }
+.packet { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .8rem; min-width: 0; color: var(--muted); font-size: .88rem; }
+.packet code { color: var(--teal); font: 600 .9rem/1 var(--display); }
+.packet output { color: var(--cream); font: 600 .98rem/1.5 var(--display); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wheels > div { display: flex; align-items: center; gap: .9rem; }
+.wheels dt { color: var(--muted); font-size: .88rem; }
+.wheels dd { font: 600 .98rem/1.5 var(--display); font-variant-numeric: tabular-nums; }
+.rear-wheels { display: flex; gap: 1.1rem; }
+.rear-wheels > span { display: grid; grid-template-columns: auto 3.4rem 3.6rem; align-items: center; gap: .4rem; font-size: .88rem; }
+.rear-wheels i { color: var(--muted); font: 400 .85rem/1.4 var(--body); }
+.rear-wheels strong { font-weight: 600; }
 .rear-wheels strong[data-direction="forward"] { color: var(--teal); }
 .rear-wheels strong[data-direction="reverse"] { color: var(--plate); }
 .rear-wheels strong[data-direction="stop"] { color: var(--muted); }
 /* Wheel speed as a bar that grows from the middle: right for forward, left for reverse. */
-.wheel-bar { --v: 0; position: relative; height: .42rem; border-radius: 999px; background: var(--deck-2); overflow: hidden; }
+.wheel-bar { --v: 0; position: relative; height: .4rem; overflow: hidden; border-radius: 2px; background: var(--deck-2); }
 .wheel-bar::after { content: ""; position: absolute; inset: 0 0 0 50%; background: var(--teal); transform: scaleX(var(--v)); transform-origin: 0 50%; }
 
-/* ---- Guide ---- */
-.guide { margin-top: 2rem; }
-.guide-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem 1.5rem; }
-h2 { font: 700 1.5rem/1.4 var(--display); }
-.guide-keys { flex: 1 1 24rem; color: var(--muted); }
-.guide-lead { max-width: 46rem; margin-top: .7rem; }
-.gesture-guide { list-style: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .7rem; margin-top: .9rem; padding: 0; }
-.gesture-guide li {
-  display: grid;
-  align-content: start;
-  gap: .15rem;
-  padding: .85rem .95rem 1rem;
-  border: 1px solid var(--line);
-  border-radius: 1rem;
-  background: var(--deck);
-  transition: border-color .25s, background-color .25s, transform .35s var(--ease-spring);
-}
-.gesture-guide .icon { width: 2.5rem; height: 2.5rem; margin-bottom: .45rem; padding: .5rem; border-radius: .7rem; background: var(--deck-2); color: var(--teal); transition: background-color .25s, color .25s; }
-.gesture-guide li[data-cmd="STOP"] .icon { color: var(--coral); fill: currentColor; stroke: none; }
-.gesture-guide strong { font: 700 1.08rem/1.4 var(--display); }
-.gesture-guide li > span { color: var(--muted); font-size: .92rem; line-height: 1.5; }
-/* The card for the command in force lights up, so the guide doubles as a live readout. */
-.gesture-guide li.is-active { border-color: var(--plate); background: color-mix(in srgb, var(--plate) 9%, var(--deck)); transform: translateY(-4px); }
-.gesture-guide li.is-active .icon { background: var(--plate); color: var(--ink); }
-.gesture-guide li[data-cmd="STOP"].is-active { border-color: color-mix(in srgb, var(--coral) 70%, var(--line)); background: color-mix(in srgb, var(--coral) 9%, var(--deck)); }
-.gesture-guide li[data-cmd="STOP"].is-active .icon { background: var(--coral); color: var(--ink); }
-.guide-notes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem 2rem; margin-top: 1.1rem; color: var(--muted); }
-.guide-notes strong { display: block; color: var(--cream); font: 600 1rem/1.5 var(--display); }
+/* ---- Rail: camera, what it read, and the poses ---- */
+.rail { display: grid; gap: 1.1rem; min-width: 0; }
+h2 { font: 600 1.05rem/1.4 var(--display); }
+.camera-panel { overflow: hidden; border: 1px solid var(--line); border-radius: .75rem; background: var(--deck); }
+.rail-head { display: flex; align-items: center; gap: .7rem; padding: .5rem .5rem .5rem .9rem; }
+.rail-head button { min-height: 2.3rem; margin-left: auto; padding: .25rem .95rem; font-size: .92rem; }
+.camera-state { display: inline-flex; align-items: center; gap: .4rem; color: var(--muted); font-size: .84rem; }
+.camera-state::before { content: ""; width: .5rem; height: .5rem; border-radius: 50%; background: currentColor; opacity: .55; }
+.camera-state[data-live="true"] { color: var(--teal); }
+.camera-state[data-live="true"]::before { opacity: 1; }
+.error { padding: .55rem .9rem; background: color-mix(in srgb, var(--coral) 16%, var(--deck)); color: #ffd2ca; font-size: .9rem; line-height: 1.5; }
+/* The box takes the shape of the camera's picture, so the feed fills it edge to edge. */
+.view { position: relative; display: grid; aspect-ratio: var(--camera-ratio, 4 / 3); max-height: 70svh; overflow: hidden; background: #050d12; }
+.view video, .view canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; visibility: hidden; pointer-events: none; }
+.view video { transform: scaleX(-1); }
+.view[data-live="true"] video, .view[data-live="true"] canvas { visibility: visible; }
+/* With the camera off there is no picture to size for, so the box shrinks to its prompt. */
+.view:not([data-live="true"]) { aspect-ratio: auto; }
+.camera-empty { max-width: 19rem; padding: 1.1rem .9rem 1.2rem; color: var(--muted); font-size: .9rem; line-height: 1.5; }
+.reading { padding: .6rem .9rem .7rem; }
+/* Nothing to read while the camera is off, so the readout steps aside instead of showing dashes. */
+.camera-panel:not(:has(.view[data-live="true"])) .reading { display: none; }
+.reading { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1.2rem; }
+.reading div { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; padding: .22rem 0; border-top: 1px solid var(--line); }
+.reading dt { color: var(--muted); font-size: .82rem; }
+.reading dd { font: 600 .92rem/1.5 var(--display); font-variant-numeric: tabular-nums; text-align: right; }
+.reading .reading-main { grid-column: 1 / -1; padding: 0 0 .45rem; border-top: 0; }
+.reading-main dd { font-size: 1.3rem; font-weight: 700; }
 
-.footer { display: flex; align-items: center; gap: .8rem; margin-top: 2.2rem; padding-top: 1.1rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .88rem; }
-.footer .brand-mark { width: 1.9rem; height: 1.9rem; filter: none; }
+.guide-lead { margin-top: .3rem; color: var(--muted); font-size: .9rem; line-height: 1.55; }
+.signs { list-style: none; margin: .6rem 0 0; padding: 0; }
+.signs li { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr); align-items: center; gap: .8rem; padding: .42rem .6rem .42rem .55rem; border-left: 3px solid transparent; border-radius: 0 var(--r) var(--r) 0; transition: background-color .2s, border-color .2s; }
+.sign { display: block; width: 2.5rem; height: 2.5rem; transition: transform .3s var(--ease-spring); }
+.sign-rim { fill: #fff; }
+.sign-face { fill: var(--sign); }
+.sign-stop-face { fill: var(--stop); }
+.sign-arrow { fill: none; stroke: #fff; stroke-width: 4.4; stroke-linecap: round; stroke-linejoin: round; }
+.sign-text { fill: #fff; font: 700 13px var(--display); }
+.signs strong { display: block; font: 600 1rem/1.35 var(--display); }
+.signs span { display: block; color: var(--muted); font-size: .86rem; line-height: 1.45; }
+/* The pose in force is marked, so the guide doubles as a live readout. */
+.signs li.is-active { border-left-color: var(--plate); background: var(--deck); }
+.signs li.is-active .sign { transform: scale(1.12); }
+
+/* ---- Tips under the road ---- */
+.tips { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: .8rem 2rem; margin-top: 1rem; padding: 0 .2rem; color: var(--muted); font-size: .88rem; line-height: 1.6; }
+.tips strong { display: block; color: var(--cream); font: 600 .95rem/1.5 var(--display); }
+/* The spread and Gojo tips only apply while steering with two hands. */
+.workspace:has(#wheel-instructions[hidden]) .wheel-tip { display: none; }
 
 /* ---- Motion ---- */
-@keyframes live-dot { 50% { opacity: .35; transform: translateY(-50%) scale(.8); } }
-@keyframes live-dot-inline { 50% { opacity: .35; scale: .8; } }
 @keyframes wipe { from { transform: translateX(-112%); } to { transform: translateX(112%); } }
 @keyframes jolt {
   20% { transform: translate(-5px, 3px); }
@@ -586,76 +378,54 @@ h2 { font: 700 1.5rem/1.4 var(--display); }
   80% { transform: translate(2px, -1px); }
 }
 @keyframes plate-stamp {
-  0% { transform: perspective(26rem) rotateX(-78deg); filter: brightness(1.6); }
+  0% { transform: perspective(26rem) rotateX(-78deg); filter: brightness(1.5); }
   100% { transform: perspective(26rem) rotateX(0); filter: none; }
 }
 @keyframes alert-in { from { opacity: 0; translate: -50% -1.2rem; } }
 @keyframes hold-in { from { opacity: 0; translate: -1rem 0; } }
-@keyframes hazard { to { background-position-x: 22.63px; } }
 @keyframes from-left { from { opacity: 0; transform: translateX(-2.2rem); } }
 @keyframes from-right { from { opacity: 0; transform: translateX(2.2rem); } }
-@keyframes mark-drop { from { opacity: 0; transform: translateY(-1.6rem) rotate(-14deg) scale(.7); } }
-@keyframes letter-up { from { opacity: 0; transform: translateY(.35em) scale(.8); } }
-@keyframes stripe-sweep { from { transform: scaleX(0); } }
-@keyframes rise { from { opacity: 0; transform: translateY(.8rem); } }
+@keyframes letter-up { from { opacity: 0; transform: translateY(.3em); } }
+@keyframes rise { from { opacity: 0; transform: translateY(.7rem); } }
 @keyframes fade-in { from { opacity: 0; } }
-@keyframes ring-out { 0% { opacity: .7; transform: scale(1); } 100% { opacity: 0; transform: scale(2.6); } }
-@keyframes card-pop { from { opacity: 0; transform: translateY(1.5rem) scale(.9); } }
-
-/* The mark's signal arcs pulse outward, like a wave being picked up. */
-.mark-waves path { animation: wave-pulse 2.4s ease-in-out infinite; }
-.mark-waves path:nth-child(2) { animation-delay: .25s; }
-@keyframes wave-pulse { 0%, 55%, 100% { opacity: 1; } 25% { opacity: .25; } }
+@keyframes ticket-in { from { opacity: 0; transform: translateY(-2.5rem) rotate(6deg); } }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+  *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; transition-duration: .01ms !important; }
 }
 
-/* ---- Smaller screens ---- */
-@media (max-width: 70rem) {
+/* ---- Narrower screens: the rail drops under the road ---- */
+@media (max-width: 68rem) {
+  .workspace { grid-template-columns: minmax(0, 1fr); }
+  .race-view { height: clamp(25rem, 62vw, 40rem); }
+  .rail { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 1.2rem; }
   .brand-title p { display: none; }
-  .telemetry { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .telemetry > .packet { grid-column: 1 / -1; }
-  .gesture-guide { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .tips { margin-bottom: 1.2rem; }
 }
 
-@media (max-width: 52rem) {
-  .page { width: min(100% - 1.5rem, 48rem); }
+@media (max-width: 46rem) {
+  .page { width: min(100% - 1.5rem, 40rem); }
   .topbar { flex-wrap: wrap; }
   .page-actions { width: 100%; justify-content: flex-start; margin-left: 0; }
-  .race-view { height: clamp(25rem, 72vw, 34rem); }
-  .race-speed { width: 8.6rem; }
-  .race-speed strong { font-size: 2.3rem; }
+  .rail { grid-template-columns: minmax(0, 1fr); }
+  .race-view { height: clamp(25rem, 105vw, 32rem); }
   .steer { display: none; }
   .cluster { grid-template-columns: auto; padding-left: .8rem; }
-  .course-progress { gap: .7rem; }
+  .race-speed { width: 7.4rem; }
+  .race-speed strong { font-size: 2rem; }
+  .trip { flex-direction: column; gap: 0; }
   .plate { min-width: 8.4rem; padding-inline: 1.3rem; }
   .plate strong { font-size: 1.4rem; }
   .race-alert { top: calc(var(--pad) + 4.9rem); max-width: calc(100% - 2 * var(--pad)); }
   .clip-hold { top: calc(var(--pad) + 9.4rem); }
-  .guide-notes { grid-template-columns: 1fr; }
+  .mini-map { width: 8.6rem; }
+  .ignition { background: rgb(8 23 33 / .9); }
+  .ignition-body { width: auto; margin-inline: 1.2rem; }
+  .rear-wheels { flex-direction: column; gap: .1rem; }
 }
 
-@media (max-width: 36rem) {
+@media (max-width: 30rem) {
   .brand-title { display: none; }
-  .field { flex: 1 1 8.5rem; }
-  .field select { width: 100%; min-width: 0; }
+  .segments { flex: 1 1 100%; }
   .page-actions button { flex: 1 1 auto; }
-  .race-view { height: clamp(26rem, 118vw, 31rem); }
-  .mini-map { width: 7.6rem; }
-  .mini-map .inset-bar { display: none; }
-  .camera-inset:has(.view[data-live="true"]) { width: 40%; height: 30%; }
-  .camera-empty span { display: none; }
-  .camera-empty { padding: .5rem .7rem; }
-  .race-speed { width: 7.2rem; }
-  .race-speed strong { font-size: 1.9rem; }
-  .course-progress div:nth-child(2) { display: none; }
-  .telemetry { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .goal-bar span { display: none; }
-  .goal-bar strong { margin-left: 0; }
-  .gesture-guide { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .ignition h2 { font-size: 1.3rem; }
-  .ignition-mark, .ignition-body::before, .ignition-body::after { width: 3.4rem; height: 3.4rem; }
-  .keys-hint { display: none; }
-  .finish-stats dd { font-size: 1rem; }
 }
