@@ -119,6 +119,29 @@ function applyCarCommand(current, { mode, v, steer }) {
   element("sim-command").textContent = `MQTT ${current.mqtt} · ` + element("sim-command").textContent;
 }
 
+// --real-car: values come from the ESP32 (car/sensors 5 Hz, car/status retained + LWT).
+let realCarSeen = 0;
+function showRealCar(topic, data) {
+  if (topic === "car/status") {
+    const online = data.state === "online";
+    element("real-state").textContent = online ? "online" : "offline";
+    element("real-car").dataset.online = online;
+  }
+  if (topic === "car/sensors" && data.scan_angle === undefined) {
+    realCarSeen = performance.now();
+    element("real-dist").textContent = typeof data.dist_cm === "number" ? data.dist_cm.toFixed(1) : "—";
+    element("real-drive").textContent = `v ${Number(data.v).toFixed(2)} · steer ${Number(data.steer).toFixed(2)}`;
+    element("real-mode").textContent = data.mode ?? "—";
+    element("real-tilt").textContent = typeof data.tilt === "number" ? data.tilt.toFixed(1) + "°" : "—";
+    const brake = Boolean(data.brake), crash = Boolean(data.crash);
+    element("real-alert").textContent = crash ? "CRASH" : brake ? "BRAKE" : "";
+    element("real-car").dataset.alert = crash || brake;
+  }
+}
+setInterval(() => {
+  if (realCarSeen && performance.now() - realCarSeen > 1500) element("real-dist").textContent = "—";
+}, 500);
+
 function sendTelemetry(current) {
   const socket = current.socket;
   if (session !== current || socket?.readyState !== WebSocket.OPEN) return;
@@ -329,6 +352,10 @@ function connect(current) {
     if (session !== current || current.socket !== socket) return;
     clearTimeout(current.responseTimer);
     const reading = JSON.parse(data);
+    if (reading.car) {
+      showRealCar(reading.topic, reading.car);
+      return;
+    }
     if (reading.cmd) {
       if (current.mqtt) applyCarCommand(current, reading.cmd);
       return;
@@ -337,7 +364,9 @@ function connect(current) {
       current.ready = true;
       current.mqtt = reading.mqtt ?? null;
       clearInterval(current.telemetryTimer);
-      if (current.mqtt) current.telemetryTimer = setInterval(() => sendTelemetry(current), 200);
+      if (current.mqtt && !reading.real) current.telemetryTimer = setInterval(() => sendTelemetry(current), 200);
+      element("real-car").hidden = !reading.real;
+      element("sim-speed-box").hidden = Boolean(reading.real);
       setCameraState("live");
       current.sentAt = performance.now();
       sendFrame(current);

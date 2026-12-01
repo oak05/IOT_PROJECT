@@ -118,3 +118,12 @@ dd { font-variant-numeric: tabular-nums; font-weight: 650; margin-top: .21rem; o
   .course-progress { right: .55rem; bottom: .55rem; }
   .camera-metrics, .gesture-guide { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.real-car { display: grid; gap: .1rem; min-width: 9.5rem; padding: .5rem .75rem; text-align: right; background: #142224ea; color: #ecf7f0; border: 1px solid #c1e4c97a; border-right: 4px solid var(--stop); border-radius: .3rem; box-shadow: 0 3px 0 #101c1fbf; }
+.real-car[hidden] { display: none; }
+.real-car[data-online="true"] { border-right-color: var(--mint); }
+.real-car > span { color: #bfd2c7; font-size: .82rem; }
+.real-car output { font: 750 1.28rem var(--mono); color: var(--mint); }
+.real-car small { font: .76rem var(--mono); color: #bfd2c7; }
+.real-car em { font-style: normal; font-weight: 750; color: var(--stop); }
+.real-car[data-alert="true"] output { color: var(--stop); }

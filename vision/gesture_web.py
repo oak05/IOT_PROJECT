@@ -28,7 +28,7 @@ PAGE_FILES = {
 }
 
 
-def make_app(model_path, port, open_browser, mqtt_host=None, mqtt_port=1883):
+def make_app(model_path, port, open_browser, mqtt_host=None, mqtt_port=1883, real_car=False):
     url = f"http://127.0.0.1:{port}"
     origins = {url, f"http://localhost:{port}"}
     app = web.Application()
@@ -56,7 +56,8 @@ def make_app(model_path, port, open_browser, mqtt_host=None, mqtt_port=1883):
         try:
             with GestureTracker(model_path, mode, vehicle) as tracker:
                 async with lock:
-                    await socket.send_json({"ready": True, "mqtt": mqtt_host if bridge else None})
+                    await socket.send_json({"ready": True, "mqtt": mqtt_host if bridge else None,
+                                           "real": bool(bridge and real_car)})
                 async for message in socket:
                     if bridge and message.type == WSMsgType.TEXT:
                         try:
@@ -100,7 +101,7 @@ def make_app(model_path, port, open_browser, mqtt_host=None, mqtt_port=1883):
     async def start_bridge(_app):
         nonlocal bridge
         from sim_bridge import SimBridge
-        bridge = SimBridge(mqtt_host, mqtt_port, asyncio.get_running_loop())
+        bridge = SimBridge(mqtt_host, mqtt_port, asyncio.get_running_loop(), real_car)
 
     async def stop_bridge(_app):
         if bridge:
@@ -128,12 +129,16 @@ def main():
     parser.add_argument("--mqtt-host", default=os.environ.get("MQTT_HOST"),
                         help="Broker for the vision/car MQTT bridge, e.g. pi.local (off when unset)")
     parser.add_argument("--mqtt-port", type=int, default=int(os.environ.get("MQTT_PORT", "1883")))
+    parser.add_argument("--real-car", action="store_true",
+                        help="Drive the real ESP32: show its car/sensors and car/status, publish no simulated values")
     args = parser.parse_args()
+    if args.real_car and not args.mqtt_host:
+        parser.error("--real-car needs --mqtt-host")
     if not args.model.is_file():
         parser.error(f"Gesture model not found: {args.model}")
     if not 1 <= args.port <= 65535:
         parser.error("Port must be between 1 and 65535")
-    web.run_app(make_app(args.model, args.port, args.open, args.mqtt_host, args.mqtt_port), host="127.0.0.1", port=args.port,
+    web.run_app(make_app(args.model, args.port, args.open, args.mqtt_host, args.mqtt_port, args.real_car), host="127.0.0.1", port=args.port,
                 print=lambda message: print(message, flush=True))
 
 

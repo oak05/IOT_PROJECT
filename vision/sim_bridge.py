@@ -27,12 +27,17 @@ BRAKE_STATES = {"braking", "pedestrian", "curb"}
 
 
 class SimBridge:
-    def __init__(self, host, port, loop):
-        self.host, self.port, self.loop = host, port, loop
+    def __init__(self, host, port, loop, real_car=False):
+        # real_car: the real ESP32 answers car/cmd. Then this bridge only publishes
+        # vision/gesture and shows the real car/sensors and car/status on the page;
+        # it never publishes simulated car/ack, car/sensors or car/status.
+        self.host, self.port, self.loop, self.real_car = host, port, loop, real_car
         self.sockets = {}          # socket -> asyncio.Lock (one writer at a time)
         self.brake = None
+        self.car_status = None     # last real car/status (retained, arrives before the page connects)
         self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"sim-{uuid4().hex[:8]}")
-        self.client.will_set(STATUS_TOPIC, json.dumps({"state": "offline", "brake": False}), qos=1, retain=True)
+        if not real_car:
+            self.client.will_set(STATUS_TOPIC, json.dumps({"state": "offline", "brake": False}), qos=1, retain=True)
         # Send each small frame at once instead of letting Nagle batch them over Wi-Fi.
         self.client.on_socket_open = lambda client, userdata, sock: sock.setsockopt(
             socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
@@ -48,24 +53,37 @@ class SimBridge:
             return
         print(f"MQTT connected to {self.host}:{self.port}", flush=True)
         client.subscribe(COMMAND_TOPIC, qos=0)
+        if self.real_car:
+            client.subscribe([(SENSORS_TOPIC, 0), (STATUS_TOPIC, 0)])
         self._status()
 
     def _on_message(self, client, userdata, message):
-        if message.retain:
+        if message.retain and message.topic != STATUS_TOPIC:
             return
         try:
             payload = json.loads(message.payload)
         except ValueError:
             return
+        if message.topic in (SENSORS_TOPIC, STATUS_TOPIC):
+            if message.topic == STATUS_TOPIC and isinstance(payload, dict):
+                self.car_status = payload
+            if self.real_car and isinstance(payload, dict) and self.sockets:
+                self.loop.call_soon_threadsafe(self._forward_car, message.topic, payload)
+            return
         if not isinstance(payload, dict) or not command_valid(payload) or not self.sockets:
             return
-        client.publish(ACK_TOPIC, json.dumps({"seq": payload["seq"]}), qos=0)
+        if not self.real_car:
+            client.publish(ACK_TOPIC, json.dumps({"seq": payload["seq"]}), qos=0)
         self.loop.call_soon_threadsafe(self._forward, payload)
 
     # ---- asyncio side ------------------------------------------------------
     def _forward(self, payload):
         for socket, lock in list(self.sockets.items()):
             asyncio.ensure_future(self._send(socket, lock, {"cmd": payload}))
+
+    def _forward_car(self, topic, payload):
+        for socket, lock in list(self.sockets.items()):
+            asyncio.ensure_future(self._send(socket, lock, {"car": payload, "topic": topic}))
 
     @staticmethod
     async def _send(socket, lock, data):
@@ -82,6 +100,8 @@ class SimBridge:
         self.sockets[socket] = lock
         self.brake = False
         self._status()
+        if self.real_car and self.car_status:
+            asyncio.ensure_future(self._send(socket, lock, {"car": self.car_status, "topic": STATUS_TOPIC}))
         return lock, uuid4().hex
 
     def detach(self, socket):
@@ -91,6 +111,8 @@ class SimBridge:
             self._status()
 
     def _status(self):
+        if self.real_car:
+            return
         state = "online" if self.sockets else "offline"
         self.client.publish(STATUS_TOPIC, json.dumps({"state": state, "brake": bool(self.brake)}),
                             qos=1, retain=True)
@@ -109,6 +131,8 @@ class SimBridge:
             "seq": seq + 1, "t_cap": epoch_ms(), "stream": stream, "g": "None", "roll": 0.0, "hy": 0.0}))
 
     def telemetry(self, data):
+        if self.real_car:
+            return
         dist = data.get("dist_cm")
         if type(dist) in (int, float):
             self.client.publish(SENSORS_TOPIC, json.dumps(
