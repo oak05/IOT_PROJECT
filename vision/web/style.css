@@ -47,6 +47,8 @@ h1, h2, p, dl, dd, ul, fieldset { margin: 0; }
 body { margin: 0; min-height: 100svh; line-height: 1.6; background: var(--night); transition: background-color .8s; -webkit-font-smoothing: antialiased; }
 .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* This page scrolls and the chat page does not; both keep room for the scrollbar so the top bar stays put. */
+html { scrollbar-gutter: stable; }
 .page { width: min(100% - 2.5rem, 94rem); margin: 0 auto; padding-bottom: 1.5rem; }
 
 kbd {
@@ -86,8 +88,8 @@ button.secondary:hover, #camera-toggle[data-running="true"]:hover { background: 
 button.secondary:active, #camera-toggle[data-running="true"]:active { transform: none; }
 button.text-button { min-height: 0; padding: 0; background: none; box-shadow: none; color: var(--plate); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: .22em; }
 button.text-button:active { transform: none; }
-/* Tabs between this page and the chat page; the page in view carries the plate-yellow bar. */
-.page-tabs { display: flex; flex: none; gap: 1.1rem; }
+/* Tabs between this page and the chat page, after the name; the page in view carries the plate-yellow bar. */
+.page-tabs { display: flex; flex: none; gap: 1.1rem; padding-left: 1rem; border-left: 1px solid var(--line); }
 .page-tabs a { padding: .3rem .1rem .2rem; border-bottom: 3px solid transparent; color: var(--muted); font: 600 1rem/1.4 var(--display); text-decoration: none; white-space: nowrap; }
 .page-tabs a:hover { color: var(--cream); }
 .page-tabs a[aria-current="page"] { border-bottom-color: var(--plate); color: var(--cream); }
@@ -107,16 +109,18 @@ button.text-button:active { transform: none; }
   text-decoration: none;
 }
 .brand:focus-visible { outline: 2px solid var(--cream); outline-offset: 3px; }
-.brand-title { min-width: 0; }
-h1 { font: 600 1.1rem/1.4 var(--display); }
+/* The name keeps one width on this page and the chat page, so the tabs do not shift when the page changes. */
+.brand-title { flex: none; min-width: 19rem; }
+h1 { font: 600 1.1rem/1.4 var(--display); white-space: nowrap; }
 .brand-title p { color: var(--muted); font-size: .88rem; line-height: 1.45; }
 .page-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .6rem; margin-left: auto; }
 
 /* Two-way choices are switches, with both options in view. */
 .segments { display: flex; gap: 3px; min-width: 0; padding: 3px; border: 1px solid var(--line); border-radius: var(--r); }
-.segments label { position: relative; flex: 1; cursor: pointer; }
+/* The top bar stretches a switch to the height of the button beside it, so each option fills that height. */
+.segments label { position: relative; display: flex; flex: 1; cursor: pointer; }
 .segments input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
-.segments span { display: block; padding: .38rem .8rem; border-radius: calc(var(--r) - 3px); color: var(--muted); font: 600 .95rem/1.4 var(--display); text-align: center; white-space: nowrap; transition: background-color .2s, color .2s; }
+.segments span { display: flex; flex: 1; align-items: center; justify-content: center; padding: .38rem .8rem; border-radius: calc(var(--r) - 3px); color: var(--muted); font: 600 .95rem/1.4 var(--display); text-align: center; white-space: nowrap; transition: background-color .2s, color .2s; }
 .segments label:hover span { color: var(--cream); }
 .segments input:checked + span { background: var(--cream); color: var(--ink); }
 .segments input:focus-visible + span { outline: 2px solid var(--plate); outline-offset: 2px; }
@@ -414,19 +418,27 @@ h2 { font: 600 1.05rem/1.4 var(--display); }
   *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; transition-duration: .01ms !important; }
 }
 
-/* ---- Narrower screens: the rail drops under the road ---- */
+/* ---- Narrower screens: first the name loses its second line, then the controls take a row of their own ---- */
+@media (max-width: 80rem) {
+  .brand-title { min-width: 10.75rem; }
+  .brand-title p { display: none; }
+}
+
+@media (max-width: 70rem) {
+  .topbar { flex-wrap: wrap; }
+  .page-actions { width: 100%; justify-content: flex-start; margin-left: 0; }
+}
+
+/* ---- The rail drops under the road ---- */
 @media (max-width: 68rem) {
   .workspace { grid-template-columns: minmax(0, 1fr); }
   .race-view { height: clamp(25rem, 62vw, 40rem); }
   .rail { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 1.2rem; }
-  .brand-title p { display: none; }
   .tips { margin-bottom: 1.2rem; }
 }
 
 @media (max-width: 46rem) {
   .page { width: min(100% - 1.5rem, 40rem); }
-  .topbar { flex-wrap: wrap; }
-  .page-actions { width: 100%; justify-content: flex-start; margin-left: 0; }
   .rail { grid-template-columns: minmax(0, 1fr); }
   .race-view { height: clamp(25rem, 105vw, 32rem); }
   .steer { display: none; }

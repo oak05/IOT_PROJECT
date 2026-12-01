@@ -32,7 +32,9 @@ h1, h2, h3, p, dl, dd, ul, ol, fieldset { margin: 0; }
 ul, ol { padding: 0; list-style: none; }
 body { margin: 0; line-height: 1.6; background: var(--night); -webkit-font-smoothing: antialiased; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.page { display: grid; grid-template-rows: auto minmax(0, 1fr); width: min(100% - 2.5rem, 84rem); height: 100svh; margin: 0 auto; padding-bottom: 1.25rem; }
+/* The simulator page scrolls and this one does not; both keep room for the scrollbar so the top bar stays put. */
+html { scrollbar-gutter: stable; }
+.page { display: grid; grid-template-rows: auto minmax(0, 1fr); width: min(100% - 2.5rem, 94rem); height: 100svh; margin: 0 auto; padding-bottom: 1.25rem; }
 
 /* ---- Buttons and switches, as on the simulator page ---- */
 button {
@@ -57,9 +59,10 @@ button.text-button:active { transform: none; }
 button.text-button:disabled { color: var(--muted); text-decoration: none; }
 
 .segments { display: flex; gap: 3px; min-width: 0; margin-left: auto; padding: 3px; border: 1px solid var(--line); border-radius: var(--r); }
-.segments label { position: relative; flex: 1; cursor: pointer; }
+.segments label { position: relative; display: flex; flex: 1; cursor: pointer; }
 .segments input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
-.segments span { display: block; padding: .38rem .9rem; border-radius: calc(var(--r) - 3px); color: var(--muted); font: 600 .95rem/1.4 var(--display); text-align: center; white-space: nowrap; transition: background-color .2s, color .2s; }
+/* Each option is tall enough to make the switch 2.75rem, the height of the simulator page's controls, so the top bar matches. */
+.segments span { display: flex; flex: 1; align-items: center; justify-content: center; min-height: calc(2.75rem - 8px); padding: .38rem .9rem; border-radius: calc(var(--r) - 3px); color: var(--muted); font: 600 .95rem/1.4 var(--display); text-align: center; white-space: nowrap; transition: background-color .2s, color .2s; }
 .segments label:hover span { color: var(--cream); }
 .segments input:checked + span { background: var(--cream); color: var(--ink); }
 .segments input:focus-visible + span { outline: 2px solid var(--plate); outline-offset: 2px; }
@@ -75,17 +78,16 @@ button.text-button:disabled { color: var(--muted); text-decoration: none; }
   color: var(--ink);
   font: 700 1.6rem/1.45 var(--display);
 }
-/* Tabs between the simulator and this page; the page in view carries the plate-yellow bar. */
-.page-tabs { display: flex; flex: none; gap: 1.1rem; }
+/* Tabs between the simulator and this page, after the name; the page in view carries the plate-yellow bar. */
+.page-tabs { display: flex; flex: none; gap: 1.1rem; padding-left: 1rem; border-left: 1px solid var(--line); }
 body[data-simulator="false"] .page-tabs { display: none; }
 .page-tabs a { padding: .3rem .1rem .2rem; border-bottom: 3px solid transparent; color: var(--muted); font: 600 1rem/1.4 var(--display); text-decoration: none; white-space: nowrap; }
 .page-tabs a:hover { color: var(--cream); }
 .page-tabs a[aria-current="page"] { border-bottom-color: var(--plate); color: var(--cream); }
 .page-tabs a:focus-visible { outline: 2px solid var(--cream); outline-offset: 3px; }
-.brand-title { min-width: 0; }
-/* Beside the simulator the tab already names this page, so the heading is kept for screen readers only. */
-body[data-simulator="true"] .brand-title h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-h1 { font: 600 1.1rem/1.4 var(--display); }
+/* The name keeps the simulator page's width, so the tabs do not shift when the page changes. */
+.brand-title { flex: none; min-width: 19rem; }
+h1 { font: 600 1.1rem/1.4 var(--display); white-space: nowrap; }
 .brand-title p { color: var(--muted); font-size: .88rem; line-height: 1.45; }
 
 /* ---- Workspace: the conversation, and beside it the numbers it is answered from ---- */
@@ -167,17 +169,28 @@ h1 { font: 600 1.1rem/1.4 var(--display); }
   *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; transition-duration: .01ms !important; }
 }
 
-/* ---- Narrower screens: the slip drops under the conversation and the page scrolls ---- */
+/* ---- Narrower screens: the name loses its second line at the same width as on the simulator page ---- */
+@media (max-width: 80rem) {
+  .brand-title { min-width: 10.75rem; }
+  .brand-title p { display: none; }
+}
+
+/* ---- The slip drops under the conversation and the page scrolls ---- */
 @media (max-width: 60rem) {
   .page { display: block; height: auto; }
   .workspace { grid-template-columns: minmax(0, 1fr); }
   .talk-scroll { max-height: 68svh; }
   .slip-column { overflow: visible; }
-  .brand-title p { display: none; }
+}
+
+@media (max-width: 50rem) {
+  .topbar { flex-wrap: wrap; }
+  .segments { margin-left: 0; }
 }
 
 @media (max-width: 34rem) {
   .page { width: min(100% - 1.5rem, 40rem); }
-  .topbar { flex-wrap: wrap; }
-  .segments { flex: 1 1 100%; margin-left: 0; }
+  .segments { flex: 1 1 100%; }
+  /* Beside the simulator the tab already names this page, so on a phone the name is kept for screen readers only. */
+  body[data-simulator="true"] .brand-title { position: absolute; width: 1px; min-width: 0; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
