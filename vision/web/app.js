@@ -1,5 +1,6 @@
 import { DrivingSimulator } from "./simulator.js";
 import { paintSpaceSky } from "./chase-view.js";
+import { attachHud } from "./hud.js";
 
 const commands = {
   FORWARD: "เดินหน้า",
@@ -72,6 +73,7 @@ const simulator = new DrivingSimulator(element("race-canvas"), element("mini-map
     }[state] ?? "";
   }
 });
+attachHud(simulator);
 
 element("reset-course").addEventListener("click", () => {
   closeClip(false);
@@ -106,7 +108,8 @@ function displayCommand(command, speed, steer) {
     element("command-code").textContent = command;
   }
   const mode = speed < 0 ? "reverse" : speed > 0 || steer !== 0 ? "drive" : "stop";
-  element("sim-command").textContent = `${mode} · v ${speed.toFixed(2)} · steer ${steer.toFixed(2)}`;
+  // Written like the payload the real car receives on car/cmd.
+  element("sim-command").textContent = `{"mode":"${mode}","v":${speed.toFixed(2)},"steer":${steer.toFixed(2)}}`;
   simulator.setControl(speed, steer);
 }
 
@@ -116,8 +119,8 @@ const handBones = [[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [9, 10, 11, 12], [13, 14, 1
 // Faint skeleton for every hand the tracker sees, so a rejected pose still shows the hand was found.
 function displayHands(hands) {
   const { width, height } = overlay;
-  overlayContext.strokeStyle = "#ffffff8c";
-  overlayContext.fillStyle = "#ffffffd9";
+  overlayContext.strokeStyle = "#f7efdc8c";
+  overlayContext.fillStyle = "#f7efdcd9";
   overlayContext.lineWidth = 1.5;
   for (const hand of hands) {
     for (const bone of handBones) {
@@ -146,7 +149,7 @@ function displayAxis(axis, wheel = false, hands = [], spread = null) {
     overlayContext.beginPath();
     overlayContext.arc((baseX + fingerX) * width / 2, (baseY + fingerY) * height / 2,
       radius, 0, 2 * Math.PI);
-    overlayContext.strokeStyle = "#9ff8d280";
+    overlayContext.strokeStyle = "#4cc9dc99";
     overlayContext.lineWidth = 3;
     overlayContext.stroke();
     if (spread) {
@@ -154,14 +157,14 @@ function displayAxis(axis, wheel = false, hands = [], spread = null) {
       overlayContext.arc((baseX + fingerX) * width / 2, (baseY + fingerY) * height / 2,
         radius / spread, 0, 2 * Math.PI);
       overlayContext.setLineDash([7, 7]);
-      overlayContext.strokeStyle = "#ffffffb3";
+      overlayContext.strokeStyle = "#f7efdcb3";
       overlayContext.lineWidth = 2;
       overlayContext.stroke();
       overlayContext.setLineDash([]);
     }
   }
-  overlayContext.strokeStyle = "#9ff8d2";
-  overlayContext.fillStyle = "#9ff8d2";
+  overlayContext.strokeStyle = "#ffc533";
+  overlayContext.fillStyle = "#ffc533";
   overlayContext.lineWidth = 3;
   overlayContext.beginPath();
   overlayContext.moveTo(baseX * width, baseY * height);

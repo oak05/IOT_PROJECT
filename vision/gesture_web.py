@@ -21,7 +21,10 @@ PAGE_FILES = {
     "/simulator.js": "simulator.js",
     "/world.js": "world.js",
     "/chase-view.js": "chase-view.js",
+    "/hud.js": "hud.js",
     "/media/gojo.mp4": "media/gojo.mp4",
+    **{f"/fonts/{font.name}": f"fonts/{font.name}"
+       for pattern in ("*.woff2", "*.css") for font in (WEB_ROOT / "fonts").glob(pattern)},
 }
 
 
