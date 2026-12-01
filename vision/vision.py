@@ -9,9 +9,11 @@ from uuid import uuid4
 import cv2
 
 if __package__:
+    from .gesture_control import AUTO_FORWARD_CANCEL
     from .gesture_preview import annotate_hand, CONTROL_MODES, GestureTracker, MODEL_PATH
     from .mqtt_control import broker, broker_arguments, epoch_ms, GESTURE_TOPIC
 else:
+    from gesture_control import AUTO_FORWARD_CANCEL
     from gesture_preview import annotate_hand, CONTROL_MODES, GestureTracker, MODEL_PATH
     from mqtt_control import broker, broker_arguments, epoch_ms, GESTURE_TOPIC
 
@@ -95,7 +97,7 @@ def main():
                 pass
             finally:
                 publish(GESTURE_TOPIC, {"seq": seq + 1, "stream": stream, "t_cap": epoch_ms(),
-                                        "g": "None", "roll": 0.0, "hy": 0.0}, wait=True)
+                                        "g": AUTO_FORWARD_CANCEL, "roll": 0.0, "hy": 0.0}, wait=True)
         finally:
             capture.release()
             if args.preview:

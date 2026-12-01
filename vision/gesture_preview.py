@@ -12,9 +12,13 @@ import mediapipe as mp
 import numpy as np
 
 if __package__:
-    from .gesture_control import Axis, CONTROL_MODES, HandPose, PreviewController, STOP, VEHICLES
+    from .gesture_control import (AUTO_FORWARD_APPROACH, AUTO_FORWARD_POSE, AUTO_FORWARD_SPEED_DOWN,
+                                  AUTO_FORWARD_SPEED_UP, AutoForward, Axis, CONTROL_MODES, HandPose,
+                                  IMMEDIATE_STOP_LABELS, PreviewController, STOP, VEHICLES)
 else:
-    from gesture_control import Axis, CONTROL_MODES, HandPose, PreviewController, STOP, VEHICLES
+    from gesture_control import (AUTO_FORWARD_APPROACH, AUTO_FORWARD_POSE, AUTO_FORWARD_SPEED_DOWN,
+                                 AUTO_FORWARD_SPEED_UP, AutoForward, Axis, CONTROL_MODES, HandPose,
+                                 IMMEDIATE_STOP_LABELS, PreviewController, STOP, VEHICLES)
 
 
 MIN_HANDEDNESS_SCORE = 0.80
@@ -57,7 +61,11 @@ RESUME_SECONDS = 0.500
 # tucked about -0.44 clearance and an extended finger 1.78 reach. Sit between, not on the thumbs-up.
 GRIP_MAX_FINGER_REACH = 1.24
 GRIP_MIN_THUMB_CLEARANCE = 0.25
-IMMEDIATE_STOP_LABELS = {"Closed_Fist", "Palm facing camera", "Gojo pose"}
+# Zoom-independent throttle runs from 0 to 1. The simulator maps full forward throttle to
+# 18.5 m/s in web/simulator.js, while the MQTT controller uses the physical car's own limits.
+SIMULATOR_FULL_SPEED_KMH = 18.5 * 3.6
+SIMULATOR_AUTO_SPEED_LIMITS = (29 / SIMULATOR_FULL_SPEED_KMH, 50 / SIMULATOR_FULL_SPEED_KMH)
+SIMULATOR_AUTO_SPEED_STEP = 3 / SIMULATOR_FULL_SPEED_KMH
 WINDOW = "Gesture car | Camera test"
 MODEL_PATH = Path(__file__).with_name("gesture_recognizer.task")
 
@@ -76,6 +84,9 @@ class GestureReading:
     hands: tuple = ()
     # Hand gap over the driver's neutral gap while the wheel is gripped: above 1 speeds up, below slows.
     spread_ratio: Optional[float] = None
+    auto_forward: bool = False
+    auto_forward_progress: float = 0.0
+    auto_forward_speed: Optional[float] = None
 
 
 def finger_shape(hand, base):
@@ -300,17 +311,71 @@ def is_gojo_pose(result, scale):
     return tip_gap <= 0.30 * lengths.mean()
 
 
+def thumb_pair_pose(images, worlds, scale):
+    first, second = [image * scale for image in images]
+    size = (palm_size(first) + palm_size(second)) / 2
+    if size <= 1e-6:
+        return None
+    # Use image-plane distances relative to the palms. Touching thumbs have two distinct wrists,
+    # and the tips and the joints just below them are both close to their opposite number.
+    tip_gap = np.linalg.norm(first[4, :2] - second[4, :2]) / size
+    joint_gap = np.linalg.norm(first[3, :2] - second[3, :2]) / size
+    if (tip_gap > .48 or joint_gap > .56 or abs(first[4, 1] - second[4, 1]) > .18 * size
+            or np.linalg.norm(first[0, :2] - second[0, :2]) < .22 * size):
+        return None
+    up = np.array([0.0, -1.0])
+    vertical = min(thumb_direction(image, scale) @ up for image in images)
+    if vertical < .72 or not all(thumb_extended(image, world, scale, up) for image, world in zip(images, worlds)):
+        return None
+    return AUTO_FORWARD_POSE if tip_gap <= .13 and joint_gap <= .20 and vertical >= .84 else AUTO_FORWARD_APPROACH
+
+
+def single_thumb_pose(image, world, scale):
+    vertical = thumb_direction(image, scale)[1]
+    # A downturned thumb can angle slightly inward while still pointing down.
+    if not (vertical >= .82 or vertical <= -.86):
+        return None
+    expected = np.array([0.0, math.copysign(1.0, vertical)])
+    if not thumb_extended(image, world, scale, expected):
+        return None
+    return AUTO_FORWARD_SPEED_UP if vertical < 0 else AUTO_FORWARD_SPEED_DOWN
+
+
+def is_wheel_fist(image, world, scale):
+    if not all(finger_shape(world, base)[1] <= 1.12 for base in (5, 9, 13, 17)):
+        return False
+    points = (image * scale)[:, :2]
+    direction = thumb_direction(image, scale)
+    clearance = points[4] @ direction - np.max(points[5:] @ direction)
+    return clearance < GRIP_MIN_THUMB_CLEARANCE * np.linalg.norm(points[9] - points[0])
+
+
 def detect_wheel_pose(result, scale):
     hands = result.hand_landmarks
     if not hands:
         return HandPose("No hand")
     if len(hands) == 1:
-        return HandPose("Gojo pose" if is_gojo_pose(result, scale) else "One hand")
+        if is_gojo_pose(result, scale):
+            return HandPose("Gojo pose")
+        if result.hand_world_landmarks:
+            image = point_array(hands[0])
+            world = point_array(result.hand_world_landmarks[0])
+            thumb = single_thumb_pose(image, world, scale)
+            if thumb:
+                return HandPose(thumb)
+            if is_wheel_fist(image, world, scale):
+                return HandPose("Closed_Fist")
+        return HandPose("One hand")
     if len(result.hand_world_landmarks) < 2:
         return HandPose("Wheel waiting")
 
     images = [point_array(hand) for hand in hands]
     worlds = [point_array(hand) for hand in result.hand_world_landmarks]
+    pair = thumb_pair_pose(images, worlds, scale)
+    if pair:
+        return HandPose(pair)
+    if all(is_wheel_fist(image, world, scale) for image, world in zip(images, worlds)):
+        return HandPose("Closed_Fist")
     grips = sorted(image[[0, 9], :2].mean(axis=0).tolist() for image in images)
     left, right = grips
     across = np.array([(right[0] - left[0]) * scale[0], right[1] - left[1]])
@@ -352,11 +417,14 @@ class GestureTracker:
             # turned hands most of the time; a hand found once is far easier to keep.
             running_mode=mp.tasks.vision.RunningMode.VIDEO,
             num_hands=2,
+            # Adjacent palms partially occlude one another in the thumbs-together pose.
+            min_hand_detection_confidence=0.40 if mode == "wheel" else 0.50,
         )
         self.recognizer = mp.tasks.vision.GestureRecognizer.create_from_options(options)
         # Only the simulator and camera preview read commands from here; try curved driving there.
         self.controller = PreviewController(vehicle, arc=True)
         self.wheel = mode == "wheel"
+        self.auto_forward = AutoForward(SIMULATOR_AUTO_SPEED_LIMITS, SIMULATOR_AUTO_SPEED_STEP) if self.wheel else None
         self.detect = detect_wheel_pose if self.wheel else detect_pose
         self.timestamp_ms = 0
         self.smoothed = None
@@ -422,6 +490,16 @@ class GestureTracker:
 
         The MQTT controller applies its own hold, so vision.py publishes poses from observe().
         """
+        if self.auto_forward is not None:
+            motion = self.auto_forward.update(pose, now, self.held)
+            if motion is not None:
+                self.controller.reset()
+                self.resume_mode = None
+                self.held = motion
+                return motion
+            if self.auto_forward.handed_off:
+                self.controller.confirm("reverse" if pose.direction == "back_of_hand" else "drive")
+
         driving = pose.hand_angle_deg is not None or pose.direction == "back_of_hand"
         if (not driving and pose.label not in IMMEDIATE_STOP_LABELS and self.held != STOP
                 and now - self.last_drive <= HOLD_SECONDS):
@@ -437,6 +515,13 @@ class GestureTracker:
             self.resume_mode = self.controller.mode
         return self.held
 
+    def cancel_auto_forward(self):
+        if self.auto_forward is not None:
+            self.auto_forward.reset(require_release=True)
+            self.controller.reset()
+            self.resume_mode = None
+            self.held = STOP
+
     def read(self, mirrored_frame):
         pose, hands, _ = self.observe(mirrored_frame)
         return self.reading(pose, hands)
@@ -447,7 +532,10 @@ class GestureTracker:
         points = tuple(tuple((round(point.x, 3), round(point.y, 3)) for point in hand) for hand in hands)
         return GestureReading(command, speed, steer, pose.label, pose.direction,
                               self.controller.frames, pose.axis, pose.hand_angle_deg, points,
-                              None if self.spread_ratio is None else round(self.spread_ratio, 3))
+                              None if self.spread_ratio is None else round(self.spread_ratio, 3),
+                              bool(self.auto_forward and self.auto_forward.active),
+                              self.auto_forward.progress if self.auto_forward else 0.0,
+                              self.auto_forward.target_speed if self.auto_forward and self.auto_forward.active else None)
 
 
 def annotate_hand(frame, axis):

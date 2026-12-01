@@ -8,12 +8,12 @@ from threading import Event, Lock, Thread
 import time
 
 if __package__:
-    from .gesture_control import HandPose, PreviewController, STOP
+    from .gesture_control import AutoForward, HandPose, IMMEDIATE_STOP_LABELS, PreviewController, STOP
     from .mqtt_control import (ACK_TOPIC, broker, broker_arguments, COMMAND_TOPIC, command_packet,
                                CONTROL_PERIOD, ENV_TOPIC, GESTURE_TOPIC, next_tick, number,
                                stamp_valid, VISION_TIMEOUT)
 else:
-    from gesture_control import HandPose, PreviewController, STOP
+    from gesture_control import AutoForward, HandPose, IMMEDIATE_STOP_LABELS, PreviewController, STOP
     from mqtt_control import (ACK_TOPIC, broker, broker_arguments, COMMAND_TOPIC, command_packet,
                               CONTROL_PERIOD, ENV_TOPIC, GESTURE_TOPIC, next_tick, number,
                               stamp_valid, VISION_TIMEOUT)
@@ -60,18 +60,21 @@ class GestureStream:
     briefly lost by the tracker). Closed_Fist always stops at once. 0 = no hold.
     """
 
-    def __init__(self, hold=0.0):
+    def __init__(self, hold=0.0, auto_forward=False):
         self.control = PreviewController()
         self.latest = None
         self.hold = hold
         self.last_drive = float("-inf")
+        self.auto_forward = AutoForward() if auto_forward else None
 
     def reset(self):
         self.control.reset()
         self.latest = None
         self.last_drive = float("-inf")
+        if self.auto_forward:
+            self.auto_forward.reset(require_release=True)
 
-    def receive(self, payload, now):
+    def receive(self, payload, now, armed=True):
         if not stamp_valid(payload) or not isinstance(payload.get("stream", ""), str):
             self.reset()
             return None
@@ -87,8 +90,21 @@ class GestureStream:
             self.control.reset()
 
         pose = parse_pose(payload)
+        auto = self.auto_forward
+        if auto and (not armed or (previous and (previous.stream != stream or not previous.fresh(now)))):
+            auto.reset(require_release=True)
+        if auto and armed:
+            prior_motion = previous.motion if previous and previous.stream == stream and previous.fresh(now) else STOP
+            automatic = auto.update(pose, now, prior_motion)
+            if automatic is not None:
+                self.control.reset()
+                self.latest = Frame(seq, payload["t_cap"], stream, now, automatic)
+                return self.latest
+            if auto.handed_off:
+                self.control.confirm("reverse" if pose.direction == "back_of_hand" else "drive")
+
         driving_pose = pose.hand_angle_deg is not None or pose.direction is not None
-        if (not driving_pose and pose.label != "Closed_Fist" and previous and previous.stream == stream
+        if (not driving_pose and pose.label not in IMMEDIATE_STOP_LABELS and previous and previous.stream == stream
                 and previous.motion != STOP and now - self.last_drive <= self.hold):
             motion = previous.motion  # one-off dropout: keep going, keep the debounce state
         else:
@@ -159,6 +175,7 @@ def main():
     gate.add_argument("--test-armed", action="store_true", help="Use a simulated PIR on a test broker")
     gate.add_argument("--sensor-module", help="Import path of a module with read_sensors()")
     parser.add_argument("--log-rtt", action="store_true", help="Log one round trip per vision sequence")
+    parser.add_argument("--auto-forward", action="store_true", help="Enable the wheel-mode auto-forward hold")
     parser.add_argument("--vision-timeout-ms", type=float, default=VISION_TIMEOUT * 1000,
                         help="Send STOP when no camera frame arrived for this long")
     parser.add_argument("--hold-ms", type=float, default=120,
@@ -175,14 +192,15 @@ def main():
 
     global vision_timeout
     vision_timeout = args.vision_timeout_ms / 1000
-    stream = GestureStream(hold=args.hold_ms / 1000)
+    stream = GestureStream(hold=args.hold_ms / 1000, auto_forward=args.auto_forward)
     lock = Lock()
     pending = {}
 
     def on_pose(payload):
         with lock:
             previous = stream.latest
-            frame = stream.receive(payload, time.monotonic())
+            now = time.monotonic()
+            frame = stream.receive(payload, now, armed=snapshot(now)["armed"])
             if frame and previous and frame.stream != previous.stream:
                 pending.clear()
 
@@ -220,7 +238,15 @@ def main():
                     seq, t_cap = (frame.seq, frame.t_cap) if frame else (0, 0)
                     fresh = frame is not None and frame.fresh(now)
                     motion = frame.motion if fresh and environment["armed"] else STOP
-                    result = publish(COMMAND_TOPIC, command_packet(motion, seq, t_cap))
+                    cmd = command_packet(motion, seq, t_cap)
+                    if stream.auto_forward:
+                        auto = stream.auto_forward
+                        if not fresh or not environment["armed"]:
+                            if auto.active or auto.started is not None:
+                                auto.reset(require_release=True)
+                        cmd.update(auto_forward=auto.active, auto_forward_progress=round(auto.progress, 3),
+                                   auto_forward_speed=auto.target_speed if auto.active else None)
+                    result = publish(COMMAND_TOPIC, cmd)
                     if args.log_rtt and fresh and result and result.rc == 0:
                         identity = (frame.stream, seq)
                         if identity != last_measured:

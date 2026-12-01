@@ -18,6 +18,7 @@ from uuid import uuid4
 
 import paho.mqtt.client as mqtt
 
+from gesture_control import AUTO_FORWARD_CANCEL
 from mqtt_control import (ACK_TOPIC, COMMAND_TOPIC, GESTURE_TOPIC, command_valid, epoch_ms)
 from vision import hand_metrics
 
@@ -127,8 +128,11 @@ class SimBridge:
         }), qos=0)
 
     def end_stream(self, stream, seq):
+        self.cancel_auto_forward(stream, seq + 1)
+
+    def cancel_auto_forward(self, stream, seq):
         self.client.publish(GESTURE_TOPIC, json.dumps({
-            "seq": seq + 1, "t_cap": epoch_ms(), "stream": stream, "g": "None", "roll": 0.0, "hy": 0.0}))
+            "seq": seq, "t_cap": epoch_ms(), "stream": stream, "g": AUTO_FORWARD_CANCEL, "roll": 0.0, "hy": 0.0}))
 
     def telemetry(self, data):
         if self.real_car:

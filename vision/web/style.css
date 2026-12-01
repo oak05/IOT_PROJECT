@@ -116,6 +116,27 @@ h1 { font: 600 1.1rem/1.4 var(--display); white-space: nowrap; }
 .page-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .6rem; margin-left: auto; }
 
 /* Two-way choices are switches, with both options in view. */
+.map-picker {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  padding: .3rem .6rem .3rem .75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  color: var(--muted);
+  font: 600 .95rem/1.4 var(--display);
+}
+.map-picker select {
+  padding: .23rem .4rem;
+  border: 0;
+  border-radius: calc(var(--r) - 3px);
+  background: var(--deck-2);
+  color: var(--cream);
+  font: inherit;
+}
+.map-picker select:focus-visible { outline: 2px solid var(--plate); outline-offset: 2px; }
+.map-credit { margin: 0; padding: .35rem var(--pad); color: var(--muted); font-size: .78rem; }
+.map-credit a { color: var(--cream); }
 .segments { display: flex; gap: 3px; min-width: 0; padding: 3px; border: 1px solid var(--line); border-radius: var(--r); }
 /* The top bar stretches a switch to the height of the button beside it, so each option fills that height. */
 .segments label { position: relative; display: flex; flex: 1; cursor: pointer; }
@@ -139,6 +160,7 @@ h1 { font: 600 1.1rem/1.4 var(--display); white-space: nowrap; }
 #race-canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
 .sky { position: absolute; inset: 0 0 auto; z-index: -1; height: 44%; background-repeat: repeat-x; image-rendering: pixelated; }
 #space-sky { display: none; position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; object-fit: cover; object-position: center top; image-rendering: pixelated; }
+.race-view[data-map="campus"] { background: #9ab9b8; }
 .race-view[data-theme="space"] { background: #141a39; }
 .race-view[data-theme="space"] #space-sky { display: block; }
 .race-view[data-theme="space"] .sky { display: none; }
@@ -354,6 +376,13 @@ h2 { font: 600 1.05rem/1.4 var(--display); }
 .camera-state[data-live="true"] { color: var(--teal); }
 .camera-state[data-live="true"]::before { opacity: 1; }
 .error { padding: .55rem .9rem; background: color-mix(in srgb, var(--coral) 16%, var(--deck)); color: #ffd2ca; font-size: .9rem; line-height: 1.5; }
+.ignition-error { margin-top: .6rem; border-radius: var(--r); }
+#ignition-camera:disabled, #camera-toggle:disabled { cursor: progress; opacity: .7; transform: none; }
+.auto-forward { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: .4rem .8rem; padding: .55rem .8rem; border-block: 1px solid var(--line); background: var(--deck-2); color: var(--plate); font: 600 .9rem/1.4 var(--display); }
+.auto-forward[data-active="true"] { color: var(--teal); }
+.auto-forward button { min-height: 2rem; padding: .28rem .6rem; }
+.auto-forward output { color: var(--cream); font-variant-numeric: tabular-nums; }
+.auto-forward progress { grid-column: 1 / -1; width: 100%; height: .4rem; accent-color: currentColor; }
 /* The box takes the shape of the camera's picture, so the feed fills it edge to edge. */
 .view { position: relative; display: grid; aspect-ratio: var(--camera-ratio, 4 / 3); max-height: 70svh; overflow: hidden; background: #050d12; }
 .view video, .view canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; visibility: hidden; pointer-events: none; }

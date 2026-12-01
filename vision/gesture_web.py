@@ -45,7 +45,10 @@ def make_app(model_path, port, open_browser, mqtt_host=None, mqtt_port=1883, rea
     bridge = None
 
     async def show_page(request):
-        return web.FileResponse(WEB_ROOT / PAGE_FILES[request.path])
+        path = WEB_ROOT / PAGE_FILES[request.path]
+        # Revalidate UI files together on reload, even when the browser has a cached copy.
+        headers = {"Cache-Control": "no-cache"} if path.suffix in {".html", ".js", ".css"} else None
+        return web.FileResponse(path, headers=headers)
 
     async def analyze(request):
         origin = request.headers.get("Origin")
@@ -68,12 +71,18 @@ def make_app(model_path, port, open_browser, mqtt_host=None, mqtt_port=1883, rea
                     await socket.send_json({"ready": True, "mqtt": mqtt_host if bridge else None,
                                            "real": bool(bridge and real_car)})
                 async for message in socket:
-                    if bridge and message.type == WSMsgType.TEXT:
+                    if message.type == WSMsgType.TEXT:
                         try:
                             data = json.loads(message.data)
                         except ValueError:
                             data = None
-                        if isinstance(data, dict) and isinstance(data.get("telemetry"), dict):
+                        if isinstance(data, dict) and data.get("action") == "cancel_auto_forward":
+                            tracker.cancel_auto_forward()
+                            if bridge:
+                                seq += 1
+                                bridge.cancel_auto_forward(stream, seq)
+                            continue
+                        if bridge and isinstance(data, dict) and isinstance(data.get("telemetry"), dict):
                             bridge.telemetry(data["telemetry"])
                             continue
                     if message.type != WSMsgType.BINARY:

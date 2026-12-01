@@ -12,8 +12,6 @@ const CLOUD_DRIFT = 5;
 const SPEED_PIXEL = 3;
 const driveCodes = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 
-import { goal } from "./world.js";
-
 const element = (id) => document.getElementById(id);
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
@@ -204,11 +202,6 @@ export function attachHud(simulator) {
     ignition.classList.add("is-leaving");
     setTimeout(() => { ignition.hidden = true; }, 600);
   }
-  element("ignition-camera").addEventListener("click", () => {
-    startDrive();
-    toggle.focus({ preventScroll: true });
-    toggle.click();
-  });
   element("ignition-keys").addEventListener("click", () => {
     startDrive();
     toggle.focus({ preventScroll: true });
@@ -216,9 +209,10 @@ export function attachHud(simulator) {
   window.addEventListener("keydown", (event) => {
     if (driveCodes.has(event.code) && !event.ctrlKey && !event.metaKey && !event.altKey) startDrive();
   });
+  const cameraState = element("camera-state");
   new MutationObserver(() => {
-    if (toggle.dataset.running === "true") startDrive();
-  }).observe(toggle, { attributes: true, attributeFilter: ["data-running"] });
+    if (cameraState.dataset.live === "true") startDrive();
+  }).observe(cameraState, { attributes: true, attributeFilter: ["data-live"] });
 
   // ---- Switches: each one drives the select the app listens to ----
   for (const group of document.querySelectorAll(".segments[data-for]")) {
@@ -328,6 +322,7 @@ export function attachHud(simulator) {
     write(sky, "background-position", `${snap(turned - cloudShift)}px 0, ${snap(turned)}px 0`);
 
     // The arrow turns with the camera, so it always points the way to steer.
+    const { goal } = simulator.world;
     const away = Math.hypot(goal.x - simulator.x, goal.y - simulator.y);
     const bearing = Math.atan2(goal.x - simulator.x, simulator.y - goal.y) - simulator.cameraHeading;
     write(goalArrow, "--bearing", bearing.toFixed(2));

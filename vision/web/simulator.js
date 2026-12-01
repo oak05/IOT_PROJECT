@@ -1,10 +1,8 @@
 import { ChaseView } from "./chase-view.js";
-import {
-  HALF_LENGTH, HALF_WIDTH, MAP_HEIGHT, MAP_WIDTH, ROAD_HALF, buildings, clamp, crossings, goal, isRoad,
-  junctions, kerbStrips, nearestRoad, obstacles, roadRect, roads, settle, start, sweepGap, touchesCar, treeSpots,
-} from "./world.js";
+import { HALF_LENGTH, HALF_WIDTH, clamp, roadRect, sweepGap, touchesCar, worlds } from "./world.js";
 
 const FORWARD_SPEED_LIMIT = 18.5;
+export const FULL_FORWARD_KMH = FORWARD_SPEED_LIMIT * 3.6;
 const REVERSE_SPEED_LIMIT = 14;
 const REAR_AXLE_OFFSET = 1.10;
 const REAR_TRACK = 1.76;
@@ -57,15 +55,15 @@ const DEFLECT_CURVE = .45;
 const DEFLECT_LIMIT = 3.2;
 // A four-wheeled car pressed against something still swings its nose the way the wheels point.
 const PRESSED_SWING = .9;
-const CROSSING_HALF = ROAD_HALF + 1.12;
 const MAX_PEDESTRIANS = 5;
 const PEDESTRIAN_SIZE = 0.58;
 
 const roofColors = {
-  brick: ["#b07061", "#da9c78", "#794f4d", "#8d5a54"],
-  blue: ["#66888d", "#9abbb4", "#3b5964", "#4b646e"],
-  cream: ["#b3a180", "#e0c79c", "#756b5b", "#97846a"],
-  green: ["#688974", "#97ac8b", "#3c5952", "#4d7060"],
+  brick: ["#934b60", "#ffb28c", "#773f51", "#5c3044"],
+  blue: ["#49749b", "#a9d6ee", "#3b5b84", "#284663"],
+  cream: ["#b87965", "#ffe6ae", "#a8664e", "#80513e"],
+  green: ["#38766e", "#a1d5ad", "#2c655d", "#224b52"],
+  plum: ["#725887", "#d2abde", "#694d78", "#513d66"],
 };
 const tukTukPixels = [
   "....KKK....",
@@ -99,31 +97,43 @@ function box(context, color, x, y, width, height) {
   context.fillRect(x, y, width, height);
 }
 
-function drawRoads(context) {
-  for (const [size, color] of [[ROAD_HALF + 1.05, "#65766f"], [ROAD_HALF + .38, "#b5ad90"], [ROAD_HALF, "#34434c"]]) {
+function circle(context, color, x, y, radius) {
+  context.fillStyle = color;
+  context.beginPath();
+  context.arc(x, y, radius, 0, 2 * Math.PI);
+  context.fill();
+}
+
+function drawRoads(context, { roads, roadHalf, junctions, roundabouts, crossings }, campus) {
+  const sidewalk = campus ? "#b0a081" : "#617994";
+  const border = campus ? "#c9bd9e" : "#b9cadb";
+  const shoulders = [[1.55, sidewalk], [.38, border], [0, campus ? "#3b4345" : "#313c52"]];
+  for (const [margin, color] of shoulders) {
     for (const road of roads) {
-      const { x, y, w, h } = roadRect(road, size);
+      const { x, y, w, h } = roadRect(road, roadHalf + margin);
       box(context, color, x, y, w, h);
     }
+    for (const { x, y, outer } of roundabouts) circle(context, color, x, y, outer + margin);
   }
   for (const road of roads) {
     const horizontal = road.y1 === road.y2;
     const begin = horizontal ? road.x1 : road.y1;
     const end = horizontal ? road.x2 : road.y2;
-    for (let at = begin + 1; at < end; at += 3.2) {
+    for (let at = begin + 1; at < end; at += 4.25) {
       const x = horizontal ? at : road.x1;
       const y = horizontal ? road.y1 : at;
-      if (junctions.some(([jx, jy]) => Math.abs(jx - x) < 6.5 && Math.abs(jy - y) < 6.5)) continue;
-      box(context, "#d9bb79", x - (horizontal ? 0 : .1), y - (horizontal ? .1 : 0),
-        horizontal ? 1.7 : .22, horizontal ? .22 : 1.7);
+      if (junctions.some(([jx, jy]) => Math.abs(jx - x) < roadHalf + 2 && Math.abs(jy - y) < roadHalf + 2)
+        || roundabouts.some((ring) => Math.hypot(ring.x - x, ring.y - y) < ring.outer + 1)) continue;
+      box(context, "#e0ba82", x - (horizontal ? 0 : .14), y - (horizontal ? .14 : 0),
+        horizontal ? 2.25 : .28, horizontal ? .28 : 2.25);
     }
   }
   for (const [x, y, exits] of junctions) {
     for (const exit of exits) {
       const across = exit === "N" || exit === "S";
-      const shift = (exit === "N" || exit === "W" ? -1 : 1) * 4.45;
-      for (let t = -3.65; t <= 3.65; t += 1.04) {
-        box(context, "#b4c6bf", x + (across ? t : shift), y + (across ? shift : t),
+      const shift = (exit === "N" || exit === "W" ? -1 : 1) * (roadHalf - .7);
+      for (let t = -roadHalf + 1.35; t <= roadHalf - 1.35; t += 1.35) {
+        box(context, "#a7b4cf", x + (across ? t : shift), y + (across ? shift : t),
           across ? .52 : .7, across ? .7 : .52);
       }
     }
@@ -131,25 +141,40 @@ function drawRoads(context) {
   for (const crossing of crossings) {
     const acrossX = crossing.axis === "x";
     const { x, y } = crossing;
-    box(context, "#3f5158", x - (acrossX ? ROAD_HALF : 1.13), y - (acrossX ? 1.13 : ROAD_HALF),
-      acrossX ? ROAD_HALF * 2 : 2.26, acrossX ? 2.26 : ROAD_HALF * 2);
-    for (let offset = -4.8; offset < 4.85; offset += 1.06) {
-      box(context, "#d5e0cd", x + (acrossX ? offset : -.91), y + (acrossX ? -.91 : offset),
+    box(context, "#45546b", x - (acrossX ? roadHalf : 1.13), y - (acrossX ? 1.13 : roadHalf),
+      acrossX ? roadHalf * 2 : 2.26, acrossX ? 2.26 : roadHalf * 2);
+    for (let offset = -roadHalf + .52; offset < roadHalf - .64; offset += 1.15) {
+      box(context, "#dfedf3", x + (acrossX ? offset : -.91), y + (acrossX ? -.91 : offset),
         acrossX ? .57 : 1.82, acrossX ? 1.82 : .57);
     }
+  }
+  for (const { x, y, inner, outer, landmark } of roundabouts) {
+    const lane = (inner + outer) / 2;
+    context.strokeStyle = "#d8b882";
+    context.lineWidth = .30;
+    for (let angle = 0; angle < 2 * Math.PI; angle += Math.PI / 12) {
+      context.beginPath();
+      context.arc(x, y, lane, angle + .035, angle + .16);
+      context.stroke();
+    }
+    circle(context, border, x, y, inner);
+    const island = campus ? "#65874b" : landmark === "tree" ? "#546b82" : "#87bcce";
+    circle(context, island, x, y, inner - .7);
+    if (landmark === "skating") circle(context, "#9bd0dc", x, y, inner - 1.65);
   }
 }
 
 function drawBuilding(context, [x, y, w, h, tone, relief]) {
   const [roof, rim, wall, service] = roofColors[tone];
-  box(context, "#344b46", x - .75, y - .65, w + 1.9, h + 2.2);
-  box(context, "#31504c", x + .65, y + 1.05, w + relief, h + relief * .94);
+  box(context, "#6e83a0", x - .75, y - .65, w + 1.9, h + 2.2);
+  box(context, "#667792", x + .65, y + 1.05, w + relief, h + relief * .94);
   box(context, wall, x, y, w + relief * .56, h + relief * .75);
   for (let at = x + 1; at < x + w - .5; at += 2.1) {
     box(context, "#caba86", at, y + h + relief * .19, .72, .24);
   }
   box(context, roof, x, y, w, h);
-  box(context, rim, x, y, w, .36);
+  box(context, "#dbe7f1", x + .05, y + .1, w - .1, h * .39);
+  box(context, rim, x, y, w, .33);
   box(context, rim, x, y, .31, h);
   box(context, service, x + w * .62, y + h * .25, w * .25, h * .44);
   box(context, rim, x + w * .66, y + h * .29, w * .16, .29);
@@ -158,10 +183,10 @@ function drawBuilding(context, [x, y, w, h, tone, relief]) {
 }
 
 function drawTree(context, x, y) {
-  box(context, "#2d4641", x - .55, y - .3, 2.3, 1.8);
-  box(context, "#385b4a", x - .8, y - .83, 1.75, 1.75);
-  box(context, "#629471", x - .5, y - .96, 1.12, 1.52);
-  box(context, "#7ca67c", x - .5, y - .78, .64, .48);
+  box(context, "#637a9a", x - .55, y - .3, 2.3, 1.8);
+  box(context, "#2b5e61", x - .8, y - .83, 1.75, 1.75);
+  box(context, "#548789", x - .5, y - .96, 1.12, 1.52);
+  box(context, "#c3d9e6", x - .5, y - .78, .85, .66);
 }
 
 function drawObstacle(context, { x, y, w, h, kind }) {
@@ -184,25 +209,46 @@ function drawObstacle(context, { x, y, w, h, kind }) {
   }
 }
 
-function makeMap(detailed = true) {
+function makeMap(world, detailed) {
+  const { width, height, parks, buildings, treeSpots, obstacles, landmarks, marketStalls, start, goal } = world;
+  const campus = world === worlds.campus;
   const canvas = document.createElement("canvas");
   const pixels = 5;
-  canvas.width = MAP_WIDTH * pixels;
-  canvas.height = MAP_HEIGHT * pixels;
+  canvas.width = width * pixels;
+  canvas.height = height * pixels;
   const context = canvas.getContext("2d", { alpha: false });
   context.scale(pixels, pixels);
-  box(context, "#455f51", 0, 0, MAP_WIDTH, MAP_HEIGHT);
-  for (let y = 0; y < MAP_HEIGHT; y += 3) {
-    box(context, y % 2 === 0 ? "#496353" : "#466051", 0, y, MAP_WIDTH, 1.3);
+  box(context, campus ? "#9b9474" : "#8fa5bc", 0, 0, width, height);
+  const flecks = campus ? ["#a8a17c", "#b5a783"] : ["#9fb2c8", "#bacadb"];
+  for (let i = 0; i < 800; i++) {
+    const x = (i * 73 + i * i * 3) % width;
+    const y = (i * 43 + i * i * 7) % height;
+    box(context, flecks[i % 3 ? 0 : 1], x, y, 1.6 + i % 4, .55 + i % 3 * .38);
   }
-  box(context, "#516b58", 5, 43, 34, 23);
-  box(context, "#778171", 7.2, 45.5, 19, 1);
-  box(context, "#778171", 7.2, 45.5, 1.05, 13);
-  drawRoads(context);
+  const garden = campus ? ["#647758", "#788f59", "#aab28c"] : ["#687e99", "#97b3c1", "#c2ced1"];
+  for (const { x, y, w, h } of parks) {
+    box(context, garden[0], x, y, w, h);
+    box(context, garden[1], x + .85, y + .85, w - 1.7, h - 1.7);
+    box(context, garden[2], x + 1.5, y + h * .49, w - 3, 1.05);
+    box(context, garden[2], x + w / 2, y + 1.5, 1.1, h - 3);
+  }
+  for (const { x, y, w, h } of world.ponds ?? []) {
+    box(context, "#426a66", x, y, w, h);
+    box(context, "#56847d", x + 1, y + 1, w - 2, h - 2);
+    for (let offset = 3; offset < h - 2; offset += 4.5) {
+      box(context, "#76a595", x + 2 + (offset * 3 % (w - 9)), y + offset, 4.8, .45);
+    }
+  }
+  drawRoads(context, world, campus);
   if (detailed) {
     buildings.forEach((building) => drawBuilding(context, building));
     treeSpots.forEach(([x, y]) => drawTree(context, x, y));
     obstacles.forEach((obstacle) => drawObstacle(context, obstacle));
+    for (const { x, y, kind } of landmarks) {
+      if (kind === "tree" && !campus) circle(context, "#2d675f", x, y, 5.1);
+      if (kind === "skating") circle(context, "#c3e3e8", x, y, 6.1);
+    }
+    marketStalls.forEach(([x, y, tone]) => box(context, roofColors[tone][0], x - 1.8, y - 1.3, 3.6, 2.6));
   }
 
   const meter = .72;
@@ -213,9 +259,6 @@ function makeMap(detailed = true) {
     }
   }
   box(context, "#78cba8", start.x - 1.9, start.y + 2.1, 3.8, .3);
-  context.font = "bold 2.15px monospace";
-  context.fillStyle = "#ffe5a5";
-  context.fillText("GOAL", goal.x - 2.6, goal.y - 2.2);
   return canvas;
 }
 
@@ -265,26 +308,37 @@ export class DrivingSimulator {
   constructor(canvas, mapCanvas, onChange) {
     this.canvas = canvas;
     this.onChange = onChange;
-    this.map = makeMap();
     this.mapCanvas = mapCanvas;
     this.mapContext = mapCanvas.getContext("2d", { alpha: false });
     this.mapContext.imageSmoothingEnabled = false;
     this.mapVehicles = { tuktuk: vehicleSprite(tukTukPixels, tukTukPalette), car: vehicleSprite(carPixels, carPalette) };
-    this.chase = new ChaseView(canvas, makeMap(false), {
-      width: MAP_WIDTH, height: MAP_HEIGHT, buildings, obstacles, roofColors, treeSpots, goal, vehicles,
-      kerbs: kerbStrips,
-    });
+    this.chase = new ChaseView(canvas, vehicles);
     if (!this.chase.gl) {
       this.context = canvas.getContext("2d", { alpha: false });
       mapCanvas.parentElement.hidden = true;
     }
-    this.reset();
+    this.setMap("city");
     this.previousTime = performance.now();
     new ResizeObserver(() => this.resize()).observe(canvas);
     requestAnimationFrame((now) => this.animate(now));
   }
 
+  setMap(name) {
+    const world = worlds[name];
+    this.world = world;
+    this.map = makeMap(world, true);
+    this.mapCanvas.height = name === "campus" ? 288 : 180;
+    this.mapContext.imageSmoothingEnabled = false;
+    if (this.chase.gl) {
+      this.chase.setScene(makeMap(world, false), {
+        ...world, kerbs: world.kerbStrips, roofColors, campus: name === "campus",
+      });
+    }
+    this.reset();
+  }
+
   reset() {
+    const { start } = this.world;
     this.x = start.x;
     this.y = start.y;
     this.heading = 0;
@@ -299,6 +353,7 @@ export class DrivingSimulator {
 
   setVehicle(vehicle) {
     this.vehicleType = vehicle;
+    this.turnTarget = null;
     this.wheelRotations = vehicles[vehicle].map(() => 0);
     this.speed = 0;
     this.spin = 0;
@@ -318,9 +373,20 @@ export class DrivingSimulator {
     this.input = { speed, steer, time: performance.now() };
   }
 
+  startTurnAround() {
+    if (this.vehicleType !== "tuktuk" || this.state === "finished" || this.turnTarget !== null) return;
+    this.turnTarget = this.heading + Math.PI;
+    this.setControl(0, 0);
+  }
+
+  cancelTurnAround() {
+    this.turnTarget = null;
+  }
+
   // What the ESP32 would report: clear distance straight ahead (front ultrasonic, 4 m range) before the
   // car reaches an obstacle, a pedestrian or the end of the road, and the brake state.
   sensorReading() {
+    const { obstacles, isRoad } = this.world;
     const dirX = Math.sin(this.heading);
     const dirY = -Math.cos(this.heading);
     let clear = 4;
@@ -350,6 +416,7 @@ export class DrivingSimulator {
   // Fastest the car may travel in `travel` direction (1 forward, -1 reverse) given what lies ahead,
   // and which automatic brake set that limit.
   lookAhead(travel) {
+    const { obstacles, isRoad, nearestRoad } = this.world;
     const dirX = Math.sin(this.heading) * travel;
     const dirY = -Math.cos(this.heading) * travel;
     let cap = Infinity;
@@ -403,14 +470,19 @@ export class DrivingSimulator {
 
   advance(now, step) {
     if (!(step > 0)) return;
+    const { obstacles, settle, goal } = this.world;
     const finished = this.state === "finished";
     const { speed: throttle, steer, time } = this.input;
     const expired = now - time > COMMAND_TIMEOUT;
     const live = !finished && !expired;
     const frontSteering = this.vehicleType === "car";
-    const steering = live ? clamp(steer, -1, 1) : 0;
-    const drive = live ? throttle : 0;
-    let state = expired && !finished && (throttle || steer) ? "timeout" : "";
+    const turningAround = this.turnTarget !== null && !finished;
+    const pivoting = turningAround && this.speed === 0;
+    const remainingTurn = turningAround ? this.turnTarget - this.heading : 0;
+    let steering = live ? clamp(steer, -1, 1) : 0;
+    if (turningAround) steering = pivoting ? clamp(Math.sqrt(Math.max(0, remainingTurn)), .12, .85) : 0;
+    const drive = live && !turningAround ? throttle : 0;
+    let state = expired && !finished && !turningAround && (throttle || steer) ? "timeout" : "";
     if (frontSteering) {
       this.wheelAngle = approach(this.wheelAngle, drive ? steering * MAX_WHEEL_ANGLE : 0, WHEEL_TURN_RATE, 12, step);
     }
@@ -438,6 +510,7 @@ export class DrivingSimulator {
       // Two driven wheels: their mean is the forward speed and their difference the turn,
       // so the tuk-tuk follows a curve whenever a command carries both.
       this.spin = approach(this.spin, steering * PIVOT_WHEEL_SPEED, stopping ? STOP_SPIN_BRAKE : SPIN_GAIN, 14, step);
+      if (turningAround) this.spin = Math.min(this.spin, remainingTurn * REAR_TRACK / (2 * step));
     }
     if (!this.speed && !this.spin) {
       Object.assign(this, { yawRate: 0, groundSpeed: 0, pressed: 0, touching: false });
@@ -470,7 +543,14 @@ export class DrivingSimulator {
       pose = { x: free.x, y: free.y, heading: tryHeading };
       if (!free.wedged) break;
     }
+    if (pivoting && free.kind) {
+      // Keep the pivot clear of the kerb, vehicles and pedestrians.
+      this.cancelTurnAround();
+      Object.assign(this, { spin: 0, yawRate: 0, groundSpeed: 0, state: free.kind });
+      return;
+    }
     if (free.wedged) {
+      if (turningAround) this.cancelTurnAround();
       // No room at all, such as turning on the spot in a gap narrower than the car is long.
       Object.assign(pose, { x: this.x, y: this.y, heading: this.heading });
       this.speed = 0;
@@ -517,9 +597,14 @@ export class DrivingSimulator {
     });
     // Reaching the goal lets go of the controls; the car then brakes to a halt by itself.
     this.state = finished || Math.hypot(goal.x - this.x, goal.y - this.y) < 2.15 ? "finished" : state;
+    if (this.turnTarget !== null && (this.state === "finished" || this.heading >= this.turnTarget - 1e-7)) {
+      this.cancelTurnAround();
+      this.spin = 0;
+    }
   }
 
   addPedestrian() {
+    const { crossings, roadHalf } = this.world;
     const free = crossings.filter((crossing) => !this.pedestrians.some((person) => person.crossing === crossing)
       && Math.hypot(crossing.x - this.x, crossing.y - this.y) > 3.5);
     const fx = Math.sin(this.heading);
@@ -531,7 +616,7 @@ export class DrivingSimulator {
     if (!candidates.length) return false;
     const crossing = candidates[Math.floor(Math.random() * candidates.length)];
     const direction = Math.random() < .5 ? -1 : 1;
-    const offset = -direction * CROSSING_HALF;
+    const offset = -direction * (roadHalf + 1.12);
     this.pedestrians.push({
       ...pedestrianPosition(crossing, offset), crossing, direction, offset, solid: "pedestrian",
       heading: pedestrianHeading(crossing, direction), waited: 0,
@@ -542,9 +627,10 @@ export class DrivingSimulator {
 
   advancePedestrians(step) {
     if (this.spaceTheme) return false;
+    const crossingHalf = this.world.roadHalf + 1.12;
     let changed = false;
     for (const person of this.pedestrians) {
-      const offset = clamp(person.offset + person.direction * person.speed * step, -CROSSING_HALF, CROSSING_HALF);
+      const offset = clamp(person.offset + person.direction * person.speed * step, -crossingHalf, crossingHalf);
       if (offset === person.offset) continue;
       const position = pedestrianPosition(person.crossing, offset);
       const closer = Math.hypot(position.x - this.x, position.y - this.y) < Math.hypot(person.x - this.x, person.y - this.y);
@@ -564,7 +650,7 @@ export class DrivingSimulator {
       Object.assign(person, position, { offset });
       changed = true;
     }
-    this.pedestrians = this.pedestrians.filter((person) => person.offset * person.direction < CROSSING_HALF);
+    this.pedestrians = this.pedestrians.filter((person) => person.offset * person.direction < crossingHalf);
     this.crossingDelay -= step;
     if (this.crossingDelay <= 0 && this.pedestrians.length < MAX_PEDESTRIANS) {
       this.crossingDelay = 1.45 + Math.random() * 2.8;
@@ -618,7 +704,10 @@ export class DrivingSimulator {
     const speed = Math.round(this.shownSpeed * 3.6);
     const distance = Math.floor(this.distance);
     const compass = ((Math.round(this.heading / (Math.PI / 2)) % 4) + 4) % 4;
-    const heading = ["เหนือ", "ตะวันออก", "ใต้", "ตะวันตก"][compass];
+    const directions = this.world === worlds.campus
+      ? ["เหนือ", "ตะวันออก", "ใต้", "ตะวันตก"]
+      : ["North", "East", "South", "West"];
+    const heading = directions[compass];
     const leftWheel = Math.round((this.speed + this.spin) * 10) / 10;
     const rightWheel = Math.round((this.speed - this.spin) * 10) / 10;
     const wheelDegrees = Math.round(this.wheelAngle * 180 / Math.PI);
@@ -649,14 +738,27 @@ export class DrivingSimulator {
 
   drawMap(canvas, context, inset) {
     const { width, height } = canvas;
-    const scale = Math.min(width / MAP_WIDTH, height / MAP_HEIGHT);
-    const offsetX = Math.round((width - MAP_WIDTH * scale) / 2);
-    const offsetY = Math.round((height - MAP_HEIGHT * scale) * .46);
-    box(context, "#39554a", 0, 0, width, height);
-    for (let y = 0; y < height; y += 9) {
-      box(context, "#3e594c", 0, y, width, 1);
+    const world = this.world;
+    const campus = world === worlds.campus;
+    const scale = Math.min(width / world.width, height / world.height);
+    const offsetX = Math.round((width - world.width * scale) / 2);
+    const offsetY = Math.round((height - world.height * scale) * .46);
+    box(context, campus ? "#242e25" : "#1d2a46", 0, 0, width, height);
+    context.drawImage(this.map, offsetX, offsetY, Math.round(world.width * scale), Math.round(world.height * scale));
+    const minimumLabel = !inset ? 10 : campus ? 17 : 12;
+    const labelSize = Math.max(minimumLabel, Math.round(scale * 7));
+    context.font = `bold ${labelSize}px system-ui`;
+    context.textAlign = "center";
+    for (const { x, y, label, kind } of world.landmarks) {
+      const px = offsetX + x * scale;
+      const py = offsetY + y * scale;
+      const labelY = py - 5 * scale;
+      const labelWidth = context.measureText(label).width + 8;
+      box(context, "#1c2940", px - labelWidth / 2, labelY - labelSize, labelWidth, labelSize + 4);
+      box(context, kind === "goal" || kind === "tree" ? "#ffe4a3" : "#a6e7e5", px - 2, py - 2, 4, 4);
+      context.fillStyle = kind === "goal" ? "#ffe4a3" : "#f4f7f9";
+      context.fillText(label, px, labelY);
     }
-    context.drawImage(this.map, offsetX, offsetY, Math.round(MAP_WIDTH * scale), Math.round(MAP_HEIGHT * scale));
 
     for (const person of this.pedestrians) {
       const size = Math.max(2, Math.round(scale * .73));

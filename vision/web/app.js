@@ -1,4 +1,4 @@
-import { DrivingSimulator } from "./simulator.js";
+import { DrivingSimulator, FULL_FORWARD_KMH } from "./simulator.js";
 import { paintSpaceSky } from "./chase-view.js";
 import { attachHud } from "./hud.js";
 
@@ -7,6 +7,7 @@ const commands = {
   LEFT: "หมุนซ้าย",
   RIGHT: "หมุนขวา",
   REVERSE: "ถอยหลัง",
+  TURN_AROUND: "กำลังกลับรถ",
   STOP: "หยุด",
 };
 const carTurns = { LEFT: "เลี้ยวซ้าย", RIGHT: "เลี้ยวขวา" };
@@ -23,6 +24,10 @@ const gestureLabels = {
   "Both backs of hands": "เห็นหลังมือทั้งสอง",
   "Wheel waiting": "รอท่าพวงมาลัย",
   "Wheel too close": "ขยับมือให้ห่างกัน",
+  "Thumbs together": "นิ้วโป้งประกบกัน",
+  "Thumbs approaching": "กำลังประกบนิ้วโป้ง",
+  "Speed up thumb": "โป้งขึ้น · เพิ่มความเร็วอัตโนมัติ",
+  "Slow down thumb": "คว่ำโป้ง",
   "Gojo pose": "ท่า Gojo",
   Closed_Fist: "กำมือ",
   Unrecognized: "อ่านท่าไม่ได้",
@@ -30,6 +35,8 @@ const gestureLabels = {
 const fingerDirections = { left: "ซ้าย", right: "ขวา", up: "ขึ้น", back_of_hand: "หลังมือเข้ากล้อง" };
 const element = (id) => document.getElementById(id);
 const toggle = element("camera-toggle");
+const ignitionCamera = element("ignition-camera");
+const cameraErrors = [element("error"), element("ignition-error")];
 const controlMode = element("control-mode");
 const vehicleType = element("vehicle-type");
 const video = element("camera");
@@ -43,12 +50,22 @@ const clipClose = element("clip-close");
 const clipPlay = element("clip-play");
 const clipHold = element("clip-hold");
 const clipProgress = element("clip-progress");
+const autoForward = element("auto-forward");
+const autoForwardStatus = element("auto-forward-status");
+const autoForwardProgress = element("auto-forward-progress");
+const autoForwardSpeed = element("auto-forward-speed");
 const clipHoldTime = 2000;
 const maxGojoFrameGap = 260;
+const turnHoldTime = 600;
+const turnReleaseTime = 220;
+const maxTurnFrameGap = 260;
+const thumbDown = "Slow down thumb";
 const capture = document.createElement("canvas");
 const captureContext = capture.getContext("2d", { alpha: false });
 const frameInterval = 1000 / 24;
+const maxFrameBytes = 256 * 1024;
 let session = null;
+let autoStartOnView = true;
 let clipPlayback = 0;
 let beforeClipFocus;
 paintSpaceSky(element("space-sky"));
@@ -75,11 +92,37 @@ const simulator = new DrivingSimulator(element("race-canvas"), element("mini-map
 });
 attachHud(simulator);
 
-element("reset-course").addEventListener("click", () => {
+function resetCourse() {
+  if (session?.turnAround?.startedAt != null) session.turnAround.latched = true;
+  if (!autoForward.hidden) cancelAutoForward();
   closeClip(false);
   setSpaceTheme(false);
+  heldKeys.clear();
+  clearInterval(keyTimer);
+  keyTimer = 0;
+  keySteer = 0;
+  displayCommand("STOP", 0, 0);
+}
+
+element("reset-course").addEventListener("click", () => {
+  resetCourse();
   simulator.reset();
 });
+
+const mapType = element("map-type");
+// A tab can still have the page from before the map picker was added.
+if (mapType) {
+  mapType.value = "city";
+  mapType.addEventListener("change", () => {
+    resetCourse();
+    simulator.setMap(mapType.value);
+    const { name, goal } = simulator.world;
+    raceView.dataset.map = mapType.value;
+    raceView.setAttribute("aria-label", "สนามจำลอง " + name);
+    element("goal-name").textContent = goal.label ?? "จุดหมาย";
+    element("map-credit").hidden = mapType.value !== "campus";
+  });
+}
 spaceClose.addEventListener("click", () => {
   setSpaceTheme(false);
   toggle.focus({ preventScroll: true });
@@ -145,6 +188,40 @@ function applyCarCommand(current, { mode, v, steer }) {
   displayCommand(command, v, steer);
   element("sim-command").textContent = `MQTT ${current.mqtt} · ` + element("sim-command").textContent;
 }
+
+function showAutoForward(current, {
+  auto_forward: active = false, auto_forward_progress: progress = 0, auto_forward_speed: speed = null,
+} = {}) {
+  if (current?.cancelingAutoForward) {
+    if (active || progress) return;
+    current.cancelingAutoForward = false;
+  }
+  if ((active || progress) && (!clipOverlay.hidden || keyTimer)) {
+    cancelAutoForward();
+    return;
+  }
+  autoForward.hidden = !active && !progress;
+  autoForward.dataset.active = active;
+  autoForwardProgress.hidden = !progress;
+  autoForwardProgress.value = progress;
+  autoForwardSpeed.hidden = !active || !Number.isFinite(speed);
+  if (!autoForwardSpeed.hidden) {
+    autoForwardSpeed.value = current.mqtt ? `${Math.round(speed * 100)}%` : `${Math.round(speed * FULL_FORWARD_KMH)} กม./ชม.`;
+  }
+  const status = progress ? (active ? "ค้างท่าเพื่อหยุด" : "ค้างท่าเพื่อเดินหน้าตรง") : "เดินหน้าตรงอัตโนมัติ";
+  if (autoForwardStatus.textContent !== status) autoForwardStatus.textContent = status;
+}
+
+function cancelAutoForward() {
+  if (session?.socket?.readyState === WebSocket.OPEN) {
+    session.cancelingAutoForward = true;
+    session.socket.send(JSON.stringify({ action: "cancel_auto_forward" }));
+  }
+  showAutoForward();
+  displayCommand("STOP", 0, 0);
+}
+
+element("auto-forward-stop").addEventListener("click", cancelAutoForward);
 
 // --real-car: values come from the ESP32 (car/sensors 5 Hz, car/status retained + LWT).
 let realCarSeen = 0;
@@ -218,16 +295,28 @@ function displayAxis(axis, wheel = false, hands = [], spread = null) {
 
 function setCameraState(state) {
   const live = state === "live";
+  const starting = state === "starting";
   const running = state !== "off";
   element("camera-state").dataset.live = live;
   element("camera-state").textContent = { live: "กล้องทำงาน", starting: "กำลังเปิดกล้อง", off: "กล้องปิด" }[state];
   element("camera-view").dataset.live = live;
   element("camera-empty").hidden = live;
   toggle.dataset.running = running;
-  toggle.textContent = { live: "ปิดกล้อง", starting: "ยกเลิก", off: "เปิดกล้อง" }[state];
+  toggle.disabled = ignitionCamera.disabled = starting;
+  toggle.textContent = { live: "ปิดกล้อง", starting: "กำลังเปิด…", off: "เปิดกล้อง" }[state];
+  ignitionCamera.textContent = starting ? "กำลังเปิดกล้อง…" : "เปิดกล้อง";
+}
+
+function showCameraError(message = "") {
+  for (const error of cameraErrors) {
+    error.textContent = message;
+    error.hidden = !message;
+  }
 }
 
 function clearReading() {
+  simulator.cancelTurnAround();
+  showAutoForward();
   displayCommand("STOP", 0, 0);
   displayAxis(null);
   clipHold.hidden = true;
@@ -253,6 +342,7 @@ async function playClip(playback) {
 }
 
 function openClip() {
+  simulator.cancelTurnAround();
   beforeClipFocus = document.activeElement;
   displayCommand("STOP", 0, 0);
   clipHold.hidden = true;
@@ -284,7 +374,11 @@ clip.addEventListener("ended", () => {
   if (clip.ended) closeClip(true);
 });
 window.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && !clipOverlay.hidden) closeClip(false);
+  if (event.key !== "Escape") return;
+  if (session?.turnAround?.startedAt != null) session.turnAround.latched = true;
+  simulator.cancelTurnAround();
+  if (!clipOverlay.hidden) closeClip(false);
+  if (!autoForward.hidden) cancelAutoForward();
 });
 
 function updateGojoHold(current, label, now) {
@@ -312,6 +406,7 @@ function updateGojoHold(current, label, now) {
 function finish(current, error = "") {
   if (session !== current) return;
   session = null;
+  clearTimeout(current.startupTimer);
   clearTimeout(current.frameTimer);
   clearTimeout(current.responseTimer);
   clearInterval(current.telemetryTimer);
@@ -320,14 +415,14 @@ function finish(current, error = "") {
   video.srcObject = null;
   setCameraState("off");
   clearReading();
-  element("error").textContent = error;
-  element("error").hidden = !error;
+  showCameraError(error);
 }
 
 function sendFrame(current) {
   const socket = current.socket;
   if (session !== current || !current.ready || socket.readyState !== WebSocket.OPEN) return;
-  if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || video.currentTime === current.videoTime) {
+  if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth || !video.videoHeight
+      || video.currentTime === current.videoTime) {
     if (performance.now() - current.sentAt > 3000) {
       finish(current, "กล้องหยุดส่งภาพ ลองเปิดกล้องอีกครั้ง");
       return;
@@ -335,36 +430,87 @@ function sendFrame(current) {
     current.frameTimer = setTimeout(() => sendFrame(current), frameInterval);
     return;
   }
+  // The recognizer accepts a maximum edge of 1024 px, including tall portrait cameras.
+  const scale = Math.min(1, 640 / video.videoWidth, 1024 / video.videoHeight);
+  const width = Math.max(1, Math.round(video.videoWidth * scale));
+  const height = Math.max(1, Math.round(video.videoHeight * scale));
+  if (capture.width !== width || capture.height !== height || overlay.width !== width || overlay.height !== height) {
+    capture.width = overlay.width = width;
+    capture.height = overlay.height = height;
+  }
+  captureContext.setTransform(-1, 0, 0, 1, width, 0);
   current.videoTime = video.currentTime;
   current.sentAt = performance.now();
   captureContext.drawImage(video, 0, 0, capture.width, capture.height);
-  capture.toBlob((jpeg) => {
+  function sendJpeg(jpeg) {
     if (session !== current || current.socket !== socket || socket.readyState !== WebSocket.OPEN) return;
-    if (!jpeg) {
+    if (!jpeg || jpeg.size >= maxFrameBytes) {
       finish(current, "อ่านเฟรมกล้องไม่ได้ ลองเปิดกล้องอีกครั้ง");
       return;
     }
     socket.send(jpeg);
     current.responseTimer = setTimeout(() => finish(current, "ระบบจับท่าไม่ตอบสนอง ลองเปิดกล้องอีกครั้ง"), 3000);
+  }
+  capture.toBlob((jpeg) => {
+    if (jpeg?.size >= maxFrameBytes) capture.toBlob(sendJpeg, "image/jpeg", 0.55);
+    else sendJpeg(jpeg);
   }, "image/jpeg", 0.78);
 }
 
+function updateTurnAround(current, reading, now) {
+  const hold = current.turnAround;
+  const matches = reading.label === thumbDown;
+  if (!matches) {
+    hold.startedAt = null;
+    hold.releasedAt ??= now;
+    if (now - hold.releasedAt >= turnReleaseTime) hold.latched = false;
+  } else {
+    hold.releasedAt = null;
+  }
+
+  if (current.mode !== "wheel" || vehicleType.value !== "tuktuk" || current.mqtt || document.hidden
+      || !clipOverlay.hidden || keyTimer || reading.auto_forward || reading.auto_forward_progress || current.cancelingAutoForward) {
+    hold.startedAt = null;
+    if (matches) hold.latched = true;
+    simulator.cancelTurnAround();
+    return false;
+  }
+
+  if (reading.label === "Closed_Fist" || (!matches && reading.command !== "STOP")) simulator.cancelTurnAround();
+  if (!matches || hold.latched || simulator.turnTarget !== null || simulator.state === "finished") return false;
+  if (hold.startedAt === null || now - hold.lastSeenAt > maxTurnFrameGap) hold.startedAt = now;
+  hold.lastSeenAt = now;
+  if (now - hold.startedAt < turnHoldTime) return true;
+  hold.latched = true;
+  simulator.startTurnAround();
+  return false;
+}
+
 function showReading(current, reading) {
+  if (!current.hasFrame) {
+    current.hasFrame = true;
+    setCameraState("live");
+  }
   const now = performance.now();
   current.readings = current.readings.filter((time) => now - time < 1000);
   current.readings.push(now);
   const times = current.readings;
   const fps = times.length > 1 ? 1000 * (times.length - 1) / (now - times[0]) : null;
-  if (!clipOverlay.hidden) displayCommand("STOP", 0, 0);
+  if (!current.mqtt) showAutoForward(current, reading);
+  const holdingTurn = updateTurnAround(current, reading, now);
+  const turning = simulator.turnTarget !== null;
+  if (!clipOverlay.hidden || current.cancelingAutoForward) displayCommand("STOP", 0, 0);
+  else if (turning) displayCommand("TURN_AROUND", 0, 0);
   else if (!keyTimer && !current.mqtt) displayCommand(reading.command, reading.speed, reading.steer);
   displayAxis(reading.axis, current.mode === "wheel", reading.hands ?? [], reading.spread_ratio);
-  element("gesture-label").textContent = gestureLabels[reading.label] ?? reading.label;
+  const slowingAuto = reading.label === thumbDown && autoForward.dataset.active === "true";
+  element("gesture-label").textContent = slowingAuto ? "โป้งลง · ลดความเร็วอัตโนมัติ"
+    : gestureLabels[reading.label] ?? reading.label;
   element("gesture-direction").textContent = fingerDirections[reading.direction]
     ?? (reading.axis ? "ทิศไม่ชัด" : "—");
   element("hand-angle").textContent = angleText(reading.hand_angle_deg);
-  element("gesture-hold").textContent = reading.matched_frames
-    ? (reading.command === "STOP" ? "กำลังยืนยัน" : "ยืนยันแล้ว")
-    : "—";
+  const poseStatus = reading.matched_frames ? (reading.command === "STOP" ? "กำลังยืนยัน" : "ยืนยันแล้ว") : "—";
+  element("gesture-hold").textContent = turning ? "กำลังกลับรถ" : holdingTurn ? "ค้างโป้งเพื่อกลับรถ" : poseStatus;
   element("gesture-fps").textContent = fps ? `${fps.toFixed(1)} FPS` : "—";
   updateGojoHold(current, reading.label, now);
   const delay = Math.max(0, frameInterval - (now - current.sentAt));
@@ -379,6 +525,8 @@ function connect(current) {
   current.videoTime = -1;
   current.gojoSince = null;
   current.clipTriggered = false;
+  current.cancelingAutoForward = false;
+  current.turnAround = { startedAt: null, releasedAt: null, lastSeenAt: -Infinity, latched: false };
   current.mode = controlMode.value;
   const previous = current.socket;
   const url = new URL("/frames", location.href);
@@ -390,16 +538,19 @@ function connect(current) {
   current.responseTimer = setTimeout(() => finish(current, "เชื่อมต่อระบบจับท่ามือไม่ได้"), 8000);
   socket.addEventListener("message", ({ data }) => {
     if (session !== current || current.socket !== socket) return;
-    clearTimeout(current.responseTimer);
     const reading = JSON.parse(data);
     if (reading.car) {
       showRealCar(reading.topic, reading.car);
       return;
     }
     if (reading.cmd) {
-      if (current.mqtt) applyCarCommand(current, reading.cmd);
+      if (current.mqtt) {
+        showAutoForward(current, reading.cmd);
+        if (!current.cancelingAutoForward) applyCarCommand(current, reading.cmd);
+      }
       return;
     }
+    clearTimeout(current.responseTimer);
     if (reading.ready) {
       current.ready = true;
       current.mqtt = reading.mqtt ?? null;
@@ -407,7 +558,6 @@ function connect(current) {
       if (current.mqtt && !reading.real) current.telemetryTimer = setInterval(() => sendTelemetry(current), 200);
       element("real-car").hidden = !reading.real;
       element("sim-speed-box").hidden = Boolean(reading.real);
-      setCameraState("live");
       current.sentAt = performance.now();
       sendFrame(current);
       return;
@@ -434,6 +584,8 @@ function updateVehicleGuide() {
     ? "มุมมองตามหลังรถสี่ล้อบนถนนในเมือง" : "มุมมองตามหลังตุ๊กตุ๊กสามล้อบนถนนในเมือง");
   element("rear-wheel-telemetry").hidden = car;
   element("front-wheel-telemetry").hidden = !car;
+  const turnTip = element("turn-around-tip");
+  if (turnTip) turnTip.hidden = car;
   for (const label of document.querySelectorAll("[data-turn]")) {
     label.textContent = (car ? "เลี้ยว" : "หมุน") + label.dataset.turn;
   }
@@ -484,11 +636,26 @@ window.addEventListener("keydown", (event) => {
   const key = driveKeys[event.code];
   if (!key || event.ctrlKey || event.metaKey || event.altKey || event.target.closest?.("select, input, textarea")) return;
   event.preventDefault();
+  simulator.cancelTurnAround();
+  if (!autoForward.hidden) cancelAutoForward();
   heldKeys.add(key);
   if (!keyTimer) keyTimer = setInterval(driveFromKeys, keyInterval);
 });
 window.addEventListener("keyup", (event) => heldKeys.delete(driveKeys[event.code]));
 window.addEventListener("blur", () => heldKeys.clear());
+function startCameraWhenVisible() {
+  if (document.hidden || !autoStartOnView) return;
+  autoStartOnView = false;
+  start();
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    simulator.cancelTurnAround();
+    if (!autoForward.hidden) cancelAutoForward();
+  }
+  startCameraWhenVisible();
+});
 
 controlMode.value = "wheel";
 vehicleType.value = "tuktuk";
@@ -507,10 +674,17 @@ vehicleType.addEventListener("change", () => {
 });
 
 async function start() {
+  if (session) return;
+  if (!navigator.mediaDevices?.getUserMedia) {
+    showCameraError("เปิดกล้องผ่าน http://localhost หรือ http://127.0.0.1 แล้วลองอีกครั้ง");
+    return;
+  }
   const current = {};
   session = current;
-  element("error").hidden = true;
+  showCameraError();
   setCameraState("starting");
+  current.startupTimer = setTimeout(() => finish(current,
+    "กล้องยังไม่พร้อม ตรวจหน้าต่างอนุญาตกล้องของเบราว์เซอร์แล้วลองอีกครั้ง"), 20000);
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
@@ -525,14 +699,11 @@ async function start() {
     video.srcObject = stream;
     await video.play();
     if (session !== current) return;
-    capture.width = overlay.width = Math.min(640, video.videoWidth);
-    capture.height = overlay.height = Math.round(video.videoHeight * capture.width / video.videoWidth);
-    captureContext.setTransform(-1, 0, 0, 1, capture.width, 0);
-
+    clearTimeout(current.startupTimer);
     connect(current);
   } catch (error) {
     const message = {
-      NotAllowedError: "เบราว์เซอร์ยังไม่ได้รับสิทธิ์ใช้กล้อง อนุญาตกล้องสำหรับหน้านี้แล้วลองอีกครั้ง",
+      NotAllowedError: "อนุญาตกล้องสำหรับเว็บไซต์นี้และสำหรับเบราว์เซอร์ในตั้งค่าเครื่อง แล้วลองอีกครั้ง",
       NotFoundError: "ไม่พบกล้องที่ใช้งานได้บนเครื่องนี้",
       NotReadableError: "เปิดกล้องไม่ได้ ลองปิดแอปอื่นที่กำลังใช้กล้องแล้วเปิดใหม่",
     }[error.name] ?? "เปิดกล้องไม่ได้ ให้เปิดผ่านหน้า localhost แล้วลองอีกครั้ง";
@@ -540,11 +711,19 @@ async function start() {
   }
 }
 
+ignitionCamera.addEventListener("click", start);
 toggle.addEventListener("click", () => {
-  if (session) finish(session);
+  if (session?.hasFrame) finish(session);
   else start();
 });
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) autoStartOnView = true;
+  startCameraWhenVisible();
+});
+// A module loaded after pageshow still needs to start the camera.
+if (document.readyState === "complete") startCameraWhenVisible();
 window.addEventListener("pagehide", () => {
+  autoStartOnView = false;
   if (session) finish(session);
   closeClip(false);
 });

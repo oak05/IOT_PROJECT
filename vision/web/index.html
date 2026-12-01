@@ -52,6 +52,13 @@
           <option value="gesture">ท่ามือเดิม</option>
           <option value="wheel" selected>จับพวงมาลัย</option>
         </select>
+        <label class="map-picker">
+          <span>แผนที่</span>
+          <select id="map-type" autocomplete="off">
+            <option value="city" selected>เมืองคริสต์มาส</option>
+            <option value="campus">จุฬาฯ ฝั่งใหญ่</option>
+          </select>
+        </label>
         <button id="reset-course" type="button" class="secondary">เริ่มสนามใหม่</button>
         <button id="space-close" type="button" class="secondary" hidden>ปิดธีมอวกาศ</button>
       </div>
@@ -60,7 +67,7 @@
     <main class="workspace">
       <div class="main-column">
       <div class="road-column">
-        <section class="race-view" id="race-view" data-phase="idle" aria-label="สนามจำลอง">
+        <section class="race-view" id="race-view" data-phase="idle" data-map="city" aria-label="สนามจำลอง เมืองคริสต์มาส">
           <div class="sky" id="sky" aria-hidden="true"></div>
           <canvas id="space-sky" width="256" height="120" aria-hidden="true"></canvas>
           <canvas id="race-canvas" aria-label="มุมมองตามหลังตุ๊กตุ๊กสามล้อบนถนนในเมือง"></canvas>
@@ -81,11 +88,11 @@
               <progress id="clip-progress" value="0" max="2000"></progress>
             </div>
 
-            <section class="mini-map" aria-label="แผนที่เมืองมุมสูง">
+            <section class="mini-map" aria-label="แผนที่สนามมุมสูง">
               <canvas id="mini-map" width="326" height="180" aria-label="ตำแหน่งรถ คนข้ามถนน และจุดหมาย"></canvas>
               <dl class="map-facts">
                 <div>
-                  <dt><svg class="goal-arrow" id="goal-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 19 20l-7-4-7 4z"/></svg>จุดหมาย</dt>
+                  <dt><svg class="goal-arrow" id="goal-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 19 20l-7-4-7 4z"/></svg><span id="goal-name">จุดหมาย</span></dt>
                   <dd id="goal-distance">0 ม.</dd>
                 </div>
                 <div><dt>หัวรถ</dt><dd id="heading">เหนือ</dd></div>
@@ -136,6 +143,7 @@
               <h2 id="ignition-title">โบกมือแล้วไป</h2>
               <p class="ignition-lead">ตุ๊กตุ๊กคันนี้ขับด้วยมือเปล่า ยกมือขึ้นหน้ากล้อง แล้วพาไปให้ถึงจุดหมาย</p>
               <button type="button" id="ignition-camera">เปิดกล้อง</button>
+              <p id="ignition-error" class="error ignition-error" role="alert" hidden></p>
               <p class="ignition-keys">ไม่มีกล้องก็ขับได้ กด <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> หรือ <button type="button" id="ignition-keys" class="text-button">เข้าสนามเลย</button></p>
             </div>
           </section>
@@ -162,6 +170,11 @@
           <div class="wipe" aria-hidden="true"></div>
         </section>
 
+        <p id="map-credit" class="map-credit" hidden>
+          เส้นทางจาก <a href="https://github.com/krittin-lee/Gama-Chula-Testing/tree/78c4b6a/includes">Gama Chula</a>
+          · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a> ·
+          <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a>
+        </p>
         <section class="outbox" aria-label="คำสั่งที่ส่งให้รถ">
           <p class="packet"><span>ส่งให้รถทาง <code>car/cmd</code></span><output id="sim-command">{"mode":"stop","v":0.00,"steer":0.00}</output></p>
           <dl class="wheels">
@@ -180,6 +193,8 @@
       <ul class="tips">
         <li><strong>ไม่ใช้กล้องก็ขับได้</strong> กด <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> หรือปุ่มลูกศร ถ้าแตะขอบถนน รถจะไถลไปตามขอบ ไม่หยุดนิ่ง</li>
         <li class="wheel-tip"><strong>คุมความเร็วด้วยระยะระหว่างมือ</strong> กางมือออกเพื่อเร่ง หุบมือเข้าเพื่อชะลอ วงเส้นประในภาพกล้องคือระยะตอนเริ่มจับ ซึ่งเป็นความเร็วปกติ</li>
+        <li class="wheel-tip"><strong>เดินหน้าตรงอัตโนมัติ</strong> ประกบนิ้วโป้งทั้งสองค้าง 1 วินาที ปล่อยแล้วทำซ้ำเพื่อหยุด ระหว่างวิ่งอัตโนมัติใช้มือเดียวชูโป้งขึ้นเพื่อเพิ่มความเร็ว หรือคว่ำโป้งลงเพื่อลด</li>
+        <li id="turn-around-tip" class="wheel-tip"><strong>กลับรถ</strong> คว่ำโป้งมือเดียวค้าง 0.6 วินาที ตุ๊กตุ๊กจะหยุดแล้วหมุนกลับ 180° กำมือหรือกด <kbd>Esc</kbd> เพื่อยกเลิก</li>
         <li class="wheel-tip"><strong>เปิดคลิป Gojo</strong> ชูนิ้วชี้กับนิ้วกลางชิดกันขึ้นด้วยมือเดียว พับนิ้วนางกับนิ้วก้อย แล้วค้าง 2 วินาที</li>
       </ul>
       </div>
@@ -192,6 +207,12 @@
             <button id="camera-toggle" type="button">เปิดกล้อง</button>
           </div>
           <p id="error" class="error" role="alert" hidden></p>
+          <div id="auto-forward" class="auto-forward" hidden>
+            <span id="auto-forward-status" role="status">เดินหน้าตรงอัตโนมัติ</span>
+            <button id="auto-forward-stop" class="secondary" type="button">หยุด</button>
+            <output id="auto-forward-speed" aria-label="ระดับความเร็วอัตโนมัติ" hidden></output>
+            <progress id="auto-forward-progress" aria-label="เวลาที่ค้างท่านิ้วโป้ง" value="0" max="1" hidden></progress>
+          </div>
           <div class="view" id="camera-view">
             <video id="camera" autoplay muted playsinline aria-label="ภาพจากกล้องแบบกระจก"></video>
             <canvas id="hand-axis" aria-hidden="true"></canvas>
@@ -227,7 +248,7 @@
               <li data-cmd="LEFT"><svg class="sign" aria-hidden="true"><use href="#sign-left"/></svg><p><strong data-turn="ซ้าย">หมุนซ้าย</strong><span>ค้างท่ายกโป้ง แล้วลดมือซ้ายในภาพกระจก</span></p></li>
               <li data-cmd="RIGHT"><svg class="sign" aria-hidden="true"><use href="#sign-right"/></svg><p><strong data-turn="ขวา">หมุนขวา</strong><span>ค้างท่ายกโป้ง แล้วลดมือขวาในภาพกระจก</span></p></li>
               <li data-cmd="REVERSE"><svg class="sign" aria-hidden="true"><use href="#sign-reverse"/></svg><p><strong>ถอยหลัง</strong><span id="wheel-reverse">หันหลังมือทั้งสองเข้ากล้อง แล้ววางมือระดับเดียวกัน</span></p></li>
-              <li data-cmd="STOP"><svg class="sign" aria-hidden="true"><use href="#sign-stop"/></svg><p><strong>หยุด</strong><span>กำมือ เก็บนิ้วโป้ง หรือปล่อยมือข้างหนึ่ง</span></p></li>
+              <li data-cmd="STOP"><svg class="sign" aria-hidden="true"><use href="#sign-stop"/></svg><p><strong>หยุด</strong><span>กำมือเพื่อหยุดได้ทุกเมื่อ ตอนขับเองให้เก็บนิ้วโป้งหรือปล่อยมือข้างหนึ่งเพื่อหยุดได้เช่นกัน</span></p></li>
             </ul>
           </div>
         </section>

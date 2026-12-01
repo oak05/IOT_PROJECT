@@ -179,14 +179,70 @@ function tree(mesh, x, z) {
   block(mesh, x - .52, 1.94, z - .48, 1.09, .66, 1.05, ["#80ad87", "#5f8f75", "#4b7664"]);
 }
 
+function gate(mesh, x, z, heading) {
+  const crosswise = heading === "east-west";
+  const span = 12.5;
+  const lintel = ["#bc657d", "#74394c"];
+  for (const side of [-1, 1]) {
+    const left = x + (crosswise ? 0 : side * 6.05) - .24;
+    const top = z + (crosswise ? side * 6.05 : 0) - .24;
+    block(mesh, left, 0, top, .48, 3.4, .48, ["#e1ccaa", "#a59170"]);
+  }
+  const w = crosswise ? .62 : span;
+  const d = crosswise ? span : .62;
+  block(mesh, x - w / 2, 3.33, z - d / 2, w, .90, d, lintel);
+  block(mesh, x - w / 2 - .13, 4.23, z - d / 2 - .13, w + .26, .15, d + .26, ["#ebcea4", "#bc9974"]);
+}
+
+function entrySign(gl, { x, y: z }) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 224;
+  canvas.height = 28;
+  const context = canvas.getContext("2d");
+  context.fillStyle = "#f3ddab";
+  context.fillRect(0, 0, 224, 28);
+  context.fillStyle = "#74394c";
+  context.fillRect(2, 2, 220, 24);
+  context.fillStyle = "#ffeed0";
+  context.font = "bold 19px system-ui";
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.fillText("จุฬาลงกรณ์มหาวิทยาลัย", 112, 14);
+  const texture = pixelTexture(gl);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+  const data = [];
+  for (const side of [-1, 1]) {
+    const face = z + side * .313;
+    const left = x - side * 4.3;
+    const right = x + side * 4.3;
+    quad(data, [left, 4.13, face], [right, 4.13, face], [right, 3.42, face], [left, 3.42, face], WHITE, true);
+  }
+  return { ...upload(gl, data), texture };
+}
+
 function cityMesh(scene) {
   const mesh = [];
-  slab(mesh, -130, -130, 368, 330, -.04, "#455e52");
+  if (scene.campus) slab(mesh, -130, -130, scene.width + 260, scene.height + 260, -.04, "#777e56");
+  else slab(mesh, -130, -130, 368, 330, -.04, "#455e52");
   for (const item of scene.buildings) building(mesh, item, scene.roofColors);
   for (const item of scene.obstacles) obstacle(mesh, item);
   for (const [x, z] of scene.treeSpots) tree(mesh, x, z);
   // A raised kerb along every road edge shows where the car will be turned back.
   for (const [x, z, w, d] of scene.kerbs) block(mesh, x, 0, z, w, KERB_HEIGHT, d, ["#c9c0a2", "#8d8870", "#a39c82"]);
+
+  if (scene.campus) {
+    for (const { x, y: z, landmark } of scene.roundabouts) {
+      if (landmark !== "flag") continue;
+      slab(mesh, x - 2.4, z - 2.4, 4.8, 4.8, .06, "#9b9c80");
+      block(mesh, x - .6, 0, z - .6, 1.2, .38, 1.2, ["#d3c7a6", "#a69a80"]);
+      block(mesh, x - .07, .38, z - .07, .14, 5.2, .14, ["#e6e2ca", "#a2a290"]);
+      const stripes = ["#a93745", "#f0e6ce", "#333c67", "#333c67", "#f0e6ce", "#a93745"];
+      stripes.forEach((color, i) => block(mesh, x + .04, 4.35 + i * .17, z - .045, 1.52, .17, .09, [color, color]));
+    }
+    gate(mesh, scene.entry.x, scene.entry.y, "north-south");
+    gate(mesh, scene.goal.x, scene.goal.y, "east-west");
+    return mesh;
+  }
 
   const { x, y: z } = scene.goal;
   for (const side of [-1, 1]) {
@@ -322,6 +378,16 @@ function upload(gl, data) {
   return { buffer, count: data.length / 8 };
 }
 
+function pixelTexture(gl) {
+  const texture = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return texture;
+}
+
 export function paintSpaceSky(canvas) {
   const context = canvas.getContext("2d");
   const { width, height } = canvas;
@@ -367,9 +433,9 @@ export function paintSpaceSky(canvas) {
 }
 
 export class ChaseView {
-  constructor(canvas, surface, scene) {
+  constructor(canvas, vehicles) {
     this.canvas = canvas;
-    this.scene = scene;
+    this.wheelLayout = vehicles;
     const gl = this.gl = canvas.getContext("webgl", { antialias: false, alpha: true, premultipliedAlpha: false });
     if (!gl) return;
     const program = programFor(gl);
@@ -381,9 +447,8 @@ export class ChaseView {
     gl.enable(gl.DEPTH_TEST);
     gl.clearColor(0, 0, 0, 0);
 
-    this.city = upload(gl, cityMesh(scene));
     const bodies = { tuktuk: tukTukMesh, car: carMesh };
-    this.vehicles = Object.fromEntries(Object.entries(scene.vehicles).map(([type, wheels]) => [type, {
+    this.vehicles = Object.fromEntries(Object.entries(vehicles).map(([type, wheels]) => [type, {
       shadow: upload(gl, shadowMesh(type)),
       body: upload(gl, bodies[type](false)),
       brake: upload(gl, bodies[type](true)),
@@ -391,18 +456,26 @@ export class ChaseView {
     }]));
     this.pedestrians = pedestrianOutfits.map((outfit) => [0, .155, 0, -.155]
       .map((stride) => upload(gl, pedestrianMesh(outfit, stride))));
+    this.surface = pixelTexture(gl);
+    gl.uniform1i(this.locations.Road, 0);
+  }
+
+  setScene(surface, scene) {
+    const gl = this.gl;
+    this.scene = scene;
+    if (this.city) gl.deleteBuffer(this.city.buffer);
+    if (this.ground) gl.deleteBuffer(this.ground.buffer);
+    if (this.sign) {
+      gl.deleteTexture(this.sign.texture);
+      gl.deleteBuffer(this.sign.buffer);
+    }
+    this.sign = scene.entry ? entrySign(gl, scene.entry) : null;
+    this.city = upload(gl, cityMesh(scene));
     const ground = [];
     slab(ground, 0, 0, scene.width, scene.height, 0, WHITE, true);
     this.ground = upload(gl, ground);
-
-    const texture = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, texture);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindTexture(gl.TEXTURE_2D, this.surface);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, surface);
-    gl.uniform1i(this.locations.Road, 0);
   }
 
   // `roll` turns the mesh about its sideways axis (a spinning wheel, a body pitching nose up) and
@@ -463,9 +536,15 @@ export class ChaseView {
     gl.uniform3f(Forward, sin * level, -rise, -cos * level);
     gl.uniform2f(Focal, focal * height / width, focal);
     if (spaceTheme) gl.uniform3f(Haze, .26, .21, .40);
+    else if (this.scene.campus) gl.uniform3f(Haze, .70, .71, .59);
     else gl.uniform3f(Haze, .53, .61, .62);
     this.drawMesh(this.city, false);
     this.drawMesh(this.ground, true);
+    if (this.sign) {
+      gl.bindTexture(gl.TEXTURE_2D, this.sign.texture);
+      this.drawMesh(this.sign, true);
+      gl.bindTexture(gl.TEXTURE_2D, this.surface);
+    }
     for (const person of pedestrians) {
       const phase = Math.floor(person.walked / .23) % 4;
       this.drawMesh(this.pedestrians[person.outfit][phase], false,
@@ -476,7 +555,7 @@ export class ChaseView {
     const model = this.vehicles[vehicleType];
     this.drawMesh(model.shadow, false, { x, z, heading });
     this.drawMesh(braking ? model.brake : model.body, false, { x, z, heading, roll: bodyPitch, lean });
-    this.scene.vehicles[vehicleType].forEach((wheel, index) => {
+    this.wheelLayout[vehicleType].forEach((wheel, index) => {
       this.drawMesh(model.wheels[index], false, {
         x: x + wheel.x * vehicleCos - wheel.z * vehicleSin,
         y: wheel.radius,
