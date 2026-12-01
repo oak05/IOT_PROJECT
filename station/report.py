@@ -148,6 +148,72 @@ def rtt_from_influx(cmds, acks):
     return [(got[s] - t) * 1000 for s, t in sent.items() if s in got and 0 <= got[s] - t < 2], len(sent)
 
 
+def _names(text):
+    return [name.strip() for name in text.split(",") if name.strip()] if isinstance(text, str) else []
+
+
+def device_summary(rows):
+    """สิ่งที่ต่อกับ Gateway (จาก pi/inventory): รายชื่อใช้ค่าล่าสุด ส่วนสุขภาพดูทั้งช่วงเวลา"""
+    if not rows:
+        return None
+    last = rows[-1]
+    d = {"wifi_ssid": last.get("wifi_ssid"),
+         "wifi_peers": _names(last.get("wifi_peers")),
+         "usb_devices": _names(last.get("usb_devices")),
+         "bluetooth_paired": _names(last.get("bt_paired")),
+         "services_down": _names(last.get("services_down")),
+         "containers_down": _names(last.get("containers_down"))}
+    for key, source in (("bluetooth_connected", "bt_connected_count"), ("mqtt_clients", "mqtt_clients")):
+        if isinstance(last.get(source), float):
+            d[key] = int(last[source])
+    if isinstance(last.get("disk_used_pct"), float):
+        d["disk_used_pct"] = last["disk_used_pct"]
+
+    def seen(key):
+        return [r[key] for r in rows if isinstance(r.get(key), float)]
+
+    for key, source, pick in (("cpu_temp_max_c", "cpu_temp_c", max), ("wifi_rssi_min_dbm", "wifi_rssi_dbm", min),
+                              ("ext5v_min_v", "ext5v_v", min)):
+        if seen(source):
+            d[key] = pick(seen(source))
+    if seen("undervolt"):
+        d["undervolt_pct"] = pct(sum(1 for v in seen("undervolt") if v), len(seen("undervolt")))
+    peers = seen("wifi_peer_count")
+    if peers:
+        d["wifi_peer_changes"] = sum(1 for a, b in zip(peers, peers[1:]) if a != b)
+    return d
+
+
+def _since_boot_increase(values):
+    """การเพิ่มขึ้นของตัวนับที่เริ่มจาก 0 ทุกครั้งที่บอร์ดรีบูต (ค่าที่ลดลง = รีบูต นับต่อจาก 0)"""
+    return int(sum(b - a if b >= a else b for a, b in zip(values, values[1:])))
+
+
+def car_health_summary(rows):
+    """สุขภาพของรถ (จาก car/health)"""
+    if not rows:
+        return None
+
+    def seen(key):
+        return [r[key] for r in rows if isinstance(r.get(key), float)]
+
+    h = {}
+    if isinstance(rows[-1].get("ip"), str):
+        h["ip"] = rows[-1]["ip"]
+    for key, source, pick in (("wifi_rssi_min_dbm", "rssi", min), ("free_heap_min_bytes", "heap", min),
+                              ("g_peak_max", "g_peak", max)):
+        if seen(source):
+            h[key] = pick(seen(source))
+    uptimes = seen("uptime_s")
+    if uptimes:
+        h["uptime_s"] = int(uptimes[-1])
+        h["restarts"] = sum(1 for a, b in zip(uptimes, uptimes[1:]) if b < a)
+    for key, source in (("watchdog_trips", "wd_trips"), ("mqtt_reconnects", "reconnects")):
+        if seen(source):
+            h[key] = _since_boot_increase(seen(source))
+    return h
+
+
 def collect(minutes):
     sensors = topic_rows("car/sensors", minutes)
     drive = [r for r in sensors if "scan_angle" not in r]
@@ -158,11 +224,14 @@ def collect(minutes):
     alerts = topic_rows("car/alert", minutes)
     gestures = topic_rows("vision/gesture", minutes, ["g"])
     pi_env = topic_rows("pi/env", minutes)
+    inventory = topic_rows("pi/inventory", minutes)
+    car_health = topic_rows("car/health", minutes)
 
     s = {"window_min": minutes,
          "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
          "data_points": {"car_sensors": len(drive), "car_cmd": len(cmds), "car_ack": len(acks),
-                         "vision_gesture": len(gestures), "pi_env": len(pi_env)}}
+                         "vision_gesture": len(gestures), "pi_env": len(pi_env),
+                         "pi_inventory": len(inventory), "car_health": len(car_health)}}
 
     if drive:
         moving = [r for r in drive if abs(r.get("v", 0) or 0) > 0.05]
@@ -233,6 +302,10 @@ def collect(minutes):
                         "paused_pct": pct(sum(1 for r in pi_env if r.get("paused")), len(pi_env))}
         if luxes:
             s["gateway"]["lux"] = summary(luxes)
+    if inventory:
+        s["devices"] = device_summary(inventory)
+    if car_health:
+        s["car_health"] = car_health_summary(car_health)
     return s
 
 
@@ -241,6 +314,11 @@ SYSTEM = """คุณคือโค้ชการขับและวิศ�
 รถ 2 ล้อขับด้วยท่ามือผ่านกล้อง MacBook (MediaPipe) → MQTT → Raspberry Pi → ESP32-S3
 รถมี HC-SR04 + servo scan, MPU6050 (เอียง/คว่ำ/heading hold), แตร, auto-brake ที่ 20 cm, watchdog 300 ms
 Pi มีสวิตช์กดแตร และ rotary encoder ปรับความเร็วสูงสุด
+
+ใน JSON: "devices" = สิ่งที่ต่อกับ Pi ตอนท้ายช่วงเวลา (wifi_peers คือ "IP MAC" ของเครื่องในวง Wi-Fi เดียวกัน,
+services_down/containers_down คือโปรแกรมบน Pi ที่ไม่ได้รัน, undervolt_pct คือสัดส่วนเวลาที่ไฟเลี้ยง Pi ตก)
+"car_health" = สุขภาพของ ESP32 บนรถ (restarts = จำนวนครั้งที่บอร์ดรีบูต, watchdog_trips = จำนวนครั้งที่รถหยุดเอง
+เพราะไม่ได้รับคำสั่งเกิน 300 ms, g_peak_max = แรง g สูงสุด) ถ้าไม่มี key ไหนแปลว่าไม่มีข้อมูล ไม่ใช่ไม่มีอุปกรณ์
 
 เขียนรายงานภาษาไทย ใช้ศัพท์เทคนิคภาษาอังกฤษได้ จากสถิติ JSON ที่ให้เท่านั้น
 กติกา:

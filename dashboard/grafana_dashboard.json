@@ -1,607 +1,2176 @@
 {
-  "annotations": {
-    "list": [
-      {
-        "builtIn": 1,
-        "datasource": {
-          "type": "grafana",
-          "uid": "-- Grafana --"
-        },
-        "enable": true,
-        "hide": true,
-        "iconColor": "rgba(0, 211, 255, 1)",
-        "name": "Annotations & Alerts",
-        "type": "dashboard"
+ "annotations": {
+  "list": [
+   {
+    "builtIn": 1,
+    "datasource": {
+     "type": "grafana",
+     "uid": "-- Grafana --"
+    },
+    "enable": true,
+    "hide": true,
+    "iconColor": "rgba(0, 211, 255, 1)",
+    "name": "Annotations & Alerts",
+    "type": "dashboard"
+   }
+  ]
+ },
+ "editable": true,
+ "fiscalYearStartMonth": 0,
+ "graphTooltip": 0,
+ "id": null,
+ "links": [],
+ "panels": [
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "ag5uu6masqeioc"
+   },
+   "description": "Obstacle distance (time series), in centimeters; thresholds increment by 20 (red).",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "palette-classic"
+     },
+     "custom": {
+      "axisBorderShow": false,
+      "axisCenteredZero": false,
+      "axisColorMode": "text",
+      "axisLabel": "",
+      "axisPlacement": "auto",
+      "barAlignment": 0,
+      "barWidthFactor": 0.6,
+      "drawStyle": "line",
+      "fillOpacity": 0,
+      "gradientMode": "none",
+      "hideFrom": {
+       "legend": false,
+       "tooltip": false,
+       "viz": false
+      },
+      "insertNulls": 5000,
+      "lineInterpolation": "linear",
+      "lineWidth": 1,
+      "pointSize": 5,
+      "scaleDistribution": {
+       "type": "linear"
+      },
+      "showPoints": "auto",
+      "spanNulls": false,
+      "stacking": {
+       "group": "A",
+       "mode": "none"
+      },
+      "thresholdsStyle": {
+       "mode": "off"
       }
-    ]
-  },
-  "editable": true,
-  "fiscalYearStartMonth": 0,
-  "graphTooltip": 0,
-  "id": null,
-  "links": [],
-  "panels": [
-    {
-      "datasource": {
-        "type": "influxdb",
-        "uid": "ag5uu6masqeioc"
-      },
-      "description": "Obstacle distance (time series), in centimeters; thresholds increment by 20 (red).",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "palette-classic"
-          },
-          "custom": {
-            "axisBorderShow": false,
-            "axisCenteredZero": false,
-            "axisColorMode": "text",
-            "axisLabel": "",
-            "axisPlacement": "auto",
-            "barAlignment": 0,
-            "barWidthFactor": 0.6,
-            "drawStyle": "line",
-            "fillOpacity": 0,
-            "gradientMode": "none",
-            "hideFrom": {
-              "legend": false,
-              "tooltip": false,
-              "viz": false
-            },
-            "insertNulls": 5000,
-            "lineInterpolation": "linear",
-            "lineWidth": 1,
-            "pointSize": 5,
-            "scaleDistribution": {
-              "type": "linear"
-            },
-            "showPoints": "auto",
-            "spanNulls": false,
-            "stacking": {
-              "group": "A",
-              "mode": "none"
-            },
-            "thresholdsStyle": {
-              "mode": "off"
-            }
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "red",
-                "value": 80
-              }
-            ]
-          },
-          "unit": "suffix: cm"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 0
-      },
-      "id": 1,
-      "options": {
-        "legend": {
-          "calcs": [],
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "single",
-          "sort": "none"
-        }
-      },
-      "pluginVersion": "11.3.0",
-      "targets": [
-        {
-          "datasource": {
-            "type": "influxdb",
-            "uid": "ag5uu6masqeioc"
-          },
-          "query": "from(bucket: \"car\")\r\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\r\n  |> filter(fn: (r) => r.topic == \"car/sensors\" and r._field == \"dist_cm\")\r\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)",
-          "refId": "A"
-        }
-      ],
-      "title": "1. Obstacle distance (time series), incm",
-      "type": "timeseries"
+     },
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "red",
+        "value": 80
+       }
+      ]
+     },
+     "unit": "suffix: cm"
     },
-    {
-      "datasource": {
-        "type": "influxdb",
-        "uid": "ag5uu6masqeioc"
-      },
-      "description": "Speed ​​and turning (Time series)",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "palette-classic"
-          },
-          "custom": {
-            "axisBorderShow": false,
-            "axisCenteredZero": false,
-            "axisColorMode": "text",
-            "axisLabel": "",
-            "axisPlacement": "auto",
-            "barAlignment": 0,
-            "barWidthFactor": 0.6,
-            "drawStyle": "line",
-            "fillOpacity": 0,
-            "gradientMode": "none",
-            "hideFrom": {
-              "legend": false,
-              "tooltip": false,
-              "viz": false
-            },
-            "insertNulls": 5000,
-            "lineInterpolation": "linear",
-            "lineWidth": 1,
-            "pointSize": 5,
-            "scaleDistribution": {
-              "type": "linear"
-            },
-            "showPoints": "auto",
-            "spanNulls": false,
-            "stacking": {
-              "group": "A",
-              "mode": "none"
-            },
-            "thresholdsStyle": {
-              "mode": "off"
-            }
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "red",
-                "value": 80
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 12,
-        "y": 0
-      },
-      "id": 2,
-      "options": {
-        "legend": {
-          "calcs": [],
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "single",
-          "sort": "none"
-        }
-      },
-      "pluginVersion": "11.3.0",
-      "targets": [
-        {
-          "query": "from(bucket: \"car\")\r\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\r\n  |> filter(fn: (r) => r.topic == \"car/cmd\" and (r._field == \"v\" or r._field == \"steer\"))\r\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)",
-          "refId": "A"
-        }
-      ],
-      "title": "2. Speed ​​and turning (Time series)",
-      "type": "timeseries"
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 0
+   },
+   "id": 1,
+   "options": {
+    "legend": {
+     "calcs": [],
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
     },
-    {
-      "datasource": {
-        "type": "influxdb",
-        "uid": "ag5uu6masqeioc"
-      },
-      "description": "State timeline-style hand gestures",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "fixedColor": "text",
-            "mode": "fixed"
-          },
-          "custom": {
-            "fillOpacity": 70,
-            "hideFrom": {
-              "legend": false,
-              "tooltip": false,
-              "viz": false
-            },
-            "insertNulls": 5000,
-            "lineWidth": 0,
-            "spanNulls": false
-          },
-          "displayName": "Gesture",
-          "mappings": [
-            {
-              "options": {
-                "Back of hand": {
-                  "color": "orange",
-                  "index": 4,
-                  "text": "Back of hand"
-                },
-                "Both backs of hands": {
-                  "color": "orange",
-                  "index": 5,
-                  "text": "Both backs of hands"
-                },
-                "Closed_Fist": {
-                  "color": "red",
-                  "index": 6,
-                  "text": "Closed_Fist"
-                },
-                "Gojo pose": {
-                  "color": "purple",
-                  "index": 8,
-                  "text": "Gojo pose"
-                },
-                "No hand": {
-                  "color": "text",
-                  "index": 10,
-                  "text": "No hand"
-                },
-                "None": {
-                  "color": "text",
-                  "index": 9,
-                  "text": "None"
-                },
-                "Open_Palm": {
-                  "color": "green",
-                  "index": 0,
-                  "text": "Open_Palm"
-                },
-                "Thumb_Down": {
-                  "color": "orange",
-                  "index": 3,
-                  "text": "Thumb_Down"
-                },
-                "Two fingers": {
-                  "color": "green",
-                  "index": 2,
-                  "text": "Two fingers"
-                },
-                "Victory": {
-                  "color": "blue",
-                  "index": 7,
-                  "text": "Victory"
-                },
-                "Wheel grip": {
-                  "color": "green",
-                  "index": 1,
-                  "text": "Wheel grip"
-                }
-              },
-              "type": "value"
-            }
-          ],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "red",
-                "value": 80
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 8
-      },
-      "id": 3,
-      "options": {
-        "alignValue": "left",
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "mergeValues": true,
-        "rowHeight": 0.9,
-        "showValue": "auto",
-        "tooltip": {
-          "mode": "single",
-          "sort": "none"
-        }
-      },
-      "pluginVersion": "11.3.0",
-      "targets": [
-        {
-          "query": "from(bucket: \"car\")\r\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\r\n  |> filter(fn: (r) => r.topic == \"vision/gesture\" and r._field == \"g\")\r\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\r\n  |> keep(columns: [\"_time\", \"_value\"])",
-          "refId": "A"
-        }
-      ],
-      "title": "3. State timeline-style hand gestures",
-      "type": "state-timeline"
-    },
-    {
-      "datasource": {
-        "type": "influxdb",
-        "uid": "ag5uu6masqeioc"
-      },
-      "description": "4a. Light Stat type.",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "red",
-                "value": null
-              },
-              {
-                "color": "green",
-                "value": 50
-              }
-            ]
-          },
-          "unit": "suffix: lux"
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 12,
-        "y": 8
-      },
-      "id": 4,
-      "options": {
-        "colorMode": "value",
-        "graphMode": "area",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "percentChangeColorMode": "standard",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "showPercentChange": false,
-        "textMode": "auto",
-        "wideLayout": true
-      },
-      "pluginVersion": "11.3.0",
-      "targets": [
-        {
-          "query": "from(bucket: \"car\")\r\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\r\n  |> filter(fn: (r) => r.topic == \"station/env\" and r._field == \"lux\")\r\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)",
-          "refId": "A"
-        }
-      ],
-      "title": "4a. Light Stat type.",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "influxdb",
-        "uid": "ag5uu6masqeioc"
-      },
-      "description": "4b. Station Status ; Stats",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "mappings": [],
-          "noValue": "No data",
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              },
-              {
-                "color": "red",
-                "value": 80
-              }
-            ]
-          }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "armed"
-            },
-            "properties": [
-              {
-                "id": "displayName",
-                "value": "Station"
-              },
-              {
-                "id": "mappings",
-                "value": [
-                  {
-                    "options": {
-                      "0": {
-                        "color": "text",
-                        "index": 1,
-                        "text": "DISARMED"
-                      },
-                      "1": {
-                        "color": "green",
-                        "index": 0,
-                        "text": "ARMED"
-                      }
-                    },
-                    "type": "value"
-                  }
-                ]
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "low_light"
-            },
-            "properties": [
-              {
-                "id": "displayName",
-                "value": "Light"
-              },
-              {
-                "id": "mappings",
-                "value": [
-                  {
-                    "options": {
-                      "0": {
-                        "color": "green",
-                        "index": 1,
-                        "text": "OK"
-                      },
-                      "1": {
-                        "color": "red",
-                        "index": 0,
-                        "text": "LOW LIGHT"
-                      }
-                    },
-                    "type": "value"
-                  }
-                ]
-              }
-            ]
-          }
-        ]
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 16
-      },
-      "id": 6,
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "percentChangeColorMode": "standard",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "showPercentChange": false,
-        "textMode": "value_and_name",
-        "wideLayout": true
-      },
-      "pluginVersion": "11.3.0",
-      "targets": [
-        {
-          "query": "from(bucket: \"car\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.topic == \"station/env\" and (r._field == \"armed\" or r._field == \"low_light\"))\n  |> last()\n  |> map(fn: (r) => ({r with _value: if r._value then 1 else 0}))\n  |> keep(columns: [\"_time\", \"_field\", \"_value\"])\n  |> group()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")",
-          "refId": "A"
-        }
-      ],
-      "title": "4b. Station Status ; Stats",
-      "type": "stat"
-    },
-    {
-      "datasource": {
-        "type": "influxdb",
-        "uid": "ag5uu6masqeioc"
-      },
-      "description": "Number of times the auto-brake is activated (Stat).",
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "thresholds"
-          },
-          "displayName": "Auto-brake",
-          "mappings": [],
-          "noValue": "0",
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "orange",
-                "value": null
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 12,
-        "y": 16
-      },
-      "id": 5,
-      "options": {
-        "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "auto",
-        "percentChangeColorMode": "standard",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "showPercentChange": false,
-        "textMode": "auto",
-        "wideLayout": true
-      },
-      "pluginVersion": "11.3.0",
-      "targets": [
-        {
-          "query": "from(bucket: \"car\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.topic == \"car/status\" and r._field == \"brake\" and r._value == true)\n  |> group()\n  |> count()\n  |> keep(columns: [\"_value\"])",
-          "refId": "A"
-        }
-      ],
-      "title": "5. Number of times the auto-brake is activated (Stat).",
-      "type": "stat"
+    "tooltip": {
+     "mode": "single",
+     "sort": "none"
     }
-  ],
-  "preload": false,
-  "schemaVersion": 40,
-  "tags": [],
-  "templating": {
-    "list": []
+   },
+   "pluginVersion": "11.3.0",
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "ag5uu6masqeioc"
+     },
+     "query": "from(bucket: \"car\")\r\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\r\n  |> filter(fn: (r) => r.topic == \"car/sensors\" and r._field == \"dist_cm\")\r\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)",
+     "refId": "A"
+    }
+   ],
+   "title": "1. Obstacle distance (time series), incm",
+   "type": "timeseries"
   },
-  "timepicker": {},
-  "timezone": "browser",
-  "title": "Gesture Controlled IoT Car",
-  "uid": "dg5uvlwz7ucxsd",
-  "version": 26,
-  "weekStart": ""
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "ag5uu6masqeioc"
+   },
+   "description": "Speed ​​and turning (Time series)",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "palette-classic"
+     },
+     "custom": {
+      "axisBorderShow": false,
+      "axisCenteredZero": false,
+      "axisColorMode": "text",
+      "axisLabel": "",
+      "axisPlacement": "auto",
+      "barAlignment": 0,
+      "barWidthFactor": 0.6,
+      "drawStyle": "line",
+      "fillOpacity": 0,
+      "gradientMode": "none",
+      "hideFrom": {
+       "legend": false,
+       "tooltip": false,
+       "viz": false
+      },
+      "insertNulls": 5000,
+      "lineInterpolation": "linear",
+      "lineWidth": 1,
+      "pointSize": 5,
+      "scaleDistribution": {
+       "type": "linear"
+      },
+      "showPoints": "auto",
+      "spanNulls": false,
+      "stacking": {
+       "group": "A",
+       "mode": "none"
+      },
+      "thresholdsStyle": {
+       "mode": "off"
+      }
+     },
+     "mappings": [],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "red",
+        "value": 80
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 0
+   },
+   "id": 2,
+   "options": {
+    "legend": {
+     "calcs": [],
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "single",
+     "sort": "none"
+    }
+   },
+   "pluginVersion": "11.3.0",
+   "targets": [
+    {
+     "query": "from(bucket: \"car\")\r\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\r\n  |> filter(fn: (r) => r.topic == \"car/cmd\" and (r._field == \"v\" or r._field == \"steer\"))\r\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)",
+     "refId": "A"
+    }
+   ],
+   "title": "2. Speed ​​and turning (Time series)",
+   "type": "timeseries"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "ag5uu6masqeioc"
+   },
+   "description": "State timeline-style hand gestures",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "fixedColor": "text",
+      "mode": "fixed"
+     },
+     "custom": {
+      "fillOpacity": 70,
+      "hideFrom": {
+       "legend": false,
+       "tooltip": false,
+       "viz": false
+      },
+      "insertNulls": 5000,
+      "lineWidth": 0,
+      "spanNulls": false
+     },
+     "displayName": "Gesture",
+     "mappings": [
+      {
+       "options": {
+        "Back of hand": {
+         "color": "orange",
+         "index": 4,
+         "text": "Back of hand"
+        },
+        "Both backs of hands": {
+         "color": "orange",
+         "index": 5,
+         "text": "Both backs of hands"
+        },
+        "Closed_Fist": {
+         "color": "red",
+         "index": 6,
+         "text": "Closed_Fist"
+        },
+        "Gojo pose": {
+         "color": "purple",
+         "index": 8,
+         "text": "Gojo pose"
+        },
+        "No hand": {
+         "color": "text",
+         "index": 10,
+         "text": "No hand"
+        },
+        "None": {
+         "color": "text",
+         "index": 9,
+         "text": "None"
+        },
+        "Open_Palm": {
+         "color": "green",
+         "index": 0,
+         "text": "Open_Palm"
+        },
+        "Thumb_Down": {
+         "color": "orange",
+         "index": 3,
+         "text": "Thumb_Down"
+        },
+        "Two fingers": {
+         "color": "green",
+         "index": 2,
+         "text": "Two fingers"
+        },
+        "Victory": {
+         "color": "blue",
+         "index": 7,
+         "text": "Victory"
+        },
+        "Wheel grip": {
+         "color": "green",
+         "index": 1,
+         "text": "Wheel grip"
+        }
+       },
+       "type": "value"
+      }
+     ],
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "red",
+        "value": 80
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 8
+   },
+   "id": 3,
+   "options": {
+    "alignValue": "left",
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "mergeValues": true,
+    "rowHeight": 0.9,
+    "showValue": "auto",
+    "tooltip": {
+     "mode": "single",
+     "sort": "none"
+    }
+   },
+   "pluginVersion": "11.3.0",
+   "targets": [
+    {
+     "query": "from(bucket: \"car\")\r\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\r\n  |> filter(fn: (r) => r.topic == \"vision/gesture\" and r._field == \"g\")\r\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\r\n  |> keep(columns: [\"_time\", \"_value\"])",
+     "refId": "A"
+    }
+   ],
+   "title": "3. State timeline-style hand gestures",
+   "type": "state-timeline"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "ag5uu6masqeioc"
+   },
+   "id": 4,
+   "type": "timeseries",
+   "title": "4a. Speed limit from rotary encoder (%)",
+   "description": "pi/env.limit = ค่าที่ encoder บน Pi ตั้ง (0 = กด SW pause) ; car/sensors.limit = ค่าที่ ESP32 ใช้จริง (v × scale)",
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percent",
+     "min": 0,
+     "max": 100,
+     "decimals": 0,
+     "custom": {
+      "lineInterpolation": "stepAfter",
+      "lineWidth": 2,
+      "fillOpacity": 10,
+      "showPoints": "never",
+      "spanNulls": true
+     },
+     "color": {
+      "mode": "palette-classic"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    }
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "ag5uu6masqeioc"
+     },
+     "refId": "A",
+     "query": "from(bucket: \"car\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.topic == \"pi/env\" and r._field == \"limit\")\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({_time: r._time, _value: float(v: r._value) * 100.0}))\n  |> rename(columns: {_value: \"Encoder on Pi\"})"
+    },
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "ag5uu6masqeioc"
+     },
+     "refId": "B",
+     "query": "from(bucket: \"car\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.topic == \"car/sensors\" and r._field == \"limit\")\n  |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty: false)\n  |> map(fn: (r) => ({_time: r._time, _value: float(v: r._value) * 100.0}))\n  |> rename(columns: {_value: \"Applied on car\"})"
+    }
+   ]
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "ag5uu6masqeioc"
+   },
+   "id": 6,
+   "type": "stat",
+   "title": "4b. Horn switch, buzzer and encoder status",
+   "description": "Switch = GPIO17 บน Pi ; Horn presses = จำนวนครั้งที่กดในช่วงเวลาที่เลือก ; Buzzer = TMB12A05 บนรถ (car/sensors.horn) ; Encoder = pause จากปุ่ม SW",
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 16
+   },
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "decimals": 0,
+     "noValue": "No data",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "text",
+        "value": null
+       }
+      ]
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Switch"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "0": {
+            "text": "Idle",
+            "color": "text",
+            "index": 0
+           },
+           "1": {
+            "text": "PRESSED",
+            "color": "orange",
+            "index": 1
+           }
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Buzzer on car"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "0": {
+            "text": "Off",
+            "color": "text",
+            "index": 0
+           },
+           "1": {
+            "text": "BEEP",
+            "color": "orange",
+            "index": 1
+           }
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Encoder"
+      },
+      "properties": [
+       {
+        "id": "mappings",
+        "value": [
+         {
+          "type": "value",
+          "options": {
+           "0": {
+            "text": "Running",
+            "color": "green",
+            "index": 0
+           },
+           "1": {
+            "text": "PAUSED",
+            "color": "red",
+            "index": 1
+           }
+          }
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "Horn presses"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "blue"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "orientation": "auto",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "textMode": "value_and_name",
+    "wideLayout": true,
+    "showPercentChange": false
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "ag5uu6masqeioc"
+     },
+     "refId": "A",
+     "query": "from(bucket: \"car\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.topic == \"pi/env\" and r._field == \"btn\")\n  |> last()\n  |> keep(columns: [\"_value\"])\n  |> rename(columns: {_value: \"Switch\"})"
+    },
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "ag5uu6masqeioc"
+     },
+     "refId": "B",
+     "query": "from(bucket: \"car\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.topic == \"pi/env\" and r._field == \"btn_presses\")\n  |> difference(nonNegative: true)\n  |> sum()\n  |> keep(columns: [\"_value\"])\n  |> rename(columns: {_value: \"Horn presses\"})"
+    },
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "ag5uu6masqeioc"
+     },
+     "refId": "C",
+     "query": "from(bucket: \"car\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.topic == \"car/sensors\" and r._field == \"horn\")\n  |> last()\n  |> keep(columns: [\"_value\"])\n  |> rename(columns: {_value: \"Buzzer on car\"})"
+    },
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "ag5uu6masqeioc"
+     },
+     "refId": "D",
+     "query": "from(bucket: \"car\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.topic == \"pi/env\" and r._field == \"paused\")\n  |> last()\n  |> keep(columns: [\"_value\"])\n  |> rename(columns: {_value: \"Encoder\"})"
+    }
+   ]
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "ag5uu6masqeioc"
+   },
+   "description": "Number of times the auto-brake is activated (Stat).",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "displayName": "Auto-brake",
+     "mappings": [],
+     "noValue": "0",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "orange",
+        "value": null
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 16
+   },
+   "id": 5,
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "justifyMode": "auto",
+    "orientation": "auto",
+    "percentChangeColorMode": "standard",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "showPercentChange": false,
+    "textMode": "auto",
+    "wideLayout": true
+   },
+   "pluginVersion": "11.3.0",
+   "targets": [
+    {
+     "query": "from(bucket: \"car\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.topic == \"car/status\" and r._field == \"brake\" and r._value == true)\n  |> group()\n  |> count()\n  |> keep(columns: [\"_value\"])",
+     "refId": "A"
+    }
+   ],
+   "title": "5. Number of times the auto-brake is activated (Stat).",
+   "type": "stat"
+  },
+  {
+   "collapsed": false,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 24
+   },
+   "id": 7,
+   "panels": [],
+   "title": "6. อุปกรณ์และสุขภาพ Gateway (pi/inventory ทุก 30 วินาที)",
+   "type": "row"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "ag5uu6masqeioc"
+   },
+   "description": "จำนวนเครื่องที่ Gateway เห็นใน Wi-Fi เดียวกัน (รวม router)",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "mappings": [],
+     "noValue": "No data",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 5,
+    "x": 0,
+    "y": 25
+   },
+   "id": 8,
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "justifyMode": "auto",
+    "orientation": "auto",
+    "percentChangeColorMode": "standard",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "showPercentChange": false,
+    "textMode": "value",
+    "wideLayout": true
+   },
+   "pluginVersion": "11.3.0",
+   "targets": [
+    {
+     "query": "from(bucket: \"car\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.topic == \"pi/inventory\" and r._field == \"wifi_peer_count\")\n  |> group()\n  |> last()\n  |> keep(columns: [\"_time\", \"_value\"])\n",
+     "refId": "A"
+    }
+   ],
+   "title": "เครื่องในวง Wi-Fi",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "ag5uu6masqeioc"
+   },
+   "description": "จำนวนโปรแกรมที่ต่อกับ broker บน Gateway",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "mappings": [],
+     "noValue": "No data",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 5,
+    "x": 5,
+    "y": 25
+   },
+   "id": 9,
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "justifyMode": "auto",
+    "orientation": "auto",
+    "percentChangeColorMode": "standard",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "showPercentChange": false,
+    "textMode": "value",
+    "wideLayout": true
+   },
+   "pluginVersion": "11.3.0",
+   "targets": [
+    {
+     "query": "from(bucket: \"car\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.topic == \"pi/inventory\" and r._field == \"mqtt_clients\")\n  |> group()\n  |> last()\n  |> keep(columns: [\"_time\", \"_value\"])\n",
+     "refId": "A"
+    }
+   ],
+   "title": "MQTT client",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "ag5uu6masqeioc"
+   },
+   "description": "จาก 4 ตัว: iotcar-pisensors, iotcar-report, iotcar-controller, mosquitto",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "mappings": [],
+     "noValue": "No data",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "red",
+        "value": 1
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 5,
+    "x": 10,
+    "y": 25
+   },
+   "id": 10,
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "justifyMode": "auto",
+    "orientation": "auto",
+    "percentChangeColorMode": "standard",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "showPercentChange": false,
+    "textMode": "value",
+    "wideLayout": true
+   },
+   "pluginVersion": "11.3.0",
+   "targets": [
+    {
+     "query": "from(bucket: \"car\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.topic == \"pi/inventory\" and r._field == \"services_down_count\")\n  |> group()\n  |> last()\n  |> keep(columns: [\"_time\", \"_value\"])\n",
+     "refId": "A"
+    }
+   ],
+   "title": "Service ที่ไม่ได้รัน",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "ag5uu6masqeioc"
+   },
+   "description": "",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "mappings": [],
+     "noValue": "No data",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 70
+       },
+       {
+        "color": "red",
+        "value": 80
+       }
+      ]
+     },
+     "unit": "celsius"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 5,
+    "x": 15,
+    "y": 25
+   },
+   "id": 11,
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "justifyMode": "auto",
+    "orientation": "auto",
+    "percentChangeColorMode": "standard",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "showPercentChange": false,
+    "textMode": "value",
+    "wideLayout": true
+   },
+   "pluginVersion": "11.3.0",
+   "targets": [
+    {
+     "query": "from(bucket: \"car\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.topic == \"pi/inventory\" and r._field == \"cpu_temp_c\")\n  |> group()\n  |> last()\n  |> keep(columns: [\"_time\", \"_value\"])\n",
+     "refId": "A"
+    }
+   ],
+   "title": "อุณหภูมิ CPU",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "ag5uu6masqeioc"
+   },
+   "description": "",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "mappings": [],
+     "noValue": "No data",
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 80
+       },
+       {
+        "color": "red",
+        "value": 90
+       }
+      ]
+     },
+     "unit": "percent"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 4,
+    "x": 20,
+    "y": 25
+   },
+   "id": 12,
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "justifyMode": "auto",
+    "orientation": "auto",
+    "percentChangeColorMode": "standard",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "showPercentChange": false,
+    "textMode": "value",
+    "wideLayout": true
+   },
+   "pluginVersion": "11.3.0",
+   "targets": [
+    {
+     "query": "from(bucket: \"car\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.topic == \"pi/inventory\" and r._field == \"disk_used_pct\")\n  |> group()\n  |> last()\n  |> keep(columns: [\"_time\", \"_value\"])\n",
+     "refId": "A"
+    }
+   ],
+   "title": "ดิสก์ที่ใช้ไป",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "ag5uu6masqeioc"
+   },
+   "description": "",
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "align": "auto",
+      "cellOptions": {
+       "type": "auto"
+      }
+     },
+     "noValue": "-"
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "IP"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "IP"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "MAC"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "MAC"
+       }
+      ]
+     }
+    ]
+   },
+   "gridPos": {
+    "h": 7,
+    "w": 14,
+    "x": 0,
+    "y": 29
+   },
+   "id": 13,
+   "options": {
+    "cellHeight": "sm",
+    "footer": {
+     "show": false
+    },
+    "showHeader": true
+   },
+   "pluginVersion": "11.3.0",
+   "targets": [
+    {
+     "query": "import \"strings\"\nimport \"array\"\n\nlast = from(bucket: \"car\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.topic == \"pi/inventory\" and r._field == \"wifi_peers\")\n  |> group()\n  |> last()\n  |> findRecord(fn: (key) => true, idx: 0)\n\narray.from(rows: strings.split(v: last._value, t: \", \")\n  |> array.filter(fn: (x) => strings.containsStr(v: x, substr: \" \"))\n  |> array.map(fn: (x) => ({IP: strings.split(v: x, t: \" \")[0], MAC: strings.split(v: x, t: \" \")[1]})))\n",
+     "refId": "A"
+    }
+   ],
+   "title": "เครื่องในวง Wi-Fi (ล่าสุด)",
+   "transformations": [
+    {
+     "id": "organize",
+     "options": {
+      "indexByName": {
+       "IP": 0,
+       "MAC": 1
+      }
+     }
+    }
+   ],
+   "type": "table"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "ag5uu6masqeioc"
+   },
+   "description": "",
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "align": "auto",
+      "cellOptions": {
+       "type": "auto"
+      }
+     },
+     "noValue": "-"
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "kind"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "ประเภท"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "name"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "ชื่อ"
+       }
+      ]
+     }
+    ]
+   },
+   "gridPos": {
+    "h": 7,
+    "w": 10,
+    "x": 14,
+    "y": 29
+   },
+   "id": 14,
+   "options": {
+    "cellHeight": "sm",
+    "footer": {
+     "show": false
+    },
+    "showHeader": true
+   },
+   "pluginVersion": "11.3.0",
+   "targets": [
+    {
+     "query": "import \"strings\"\nimport \"array\"\n\nfield = (name) => {\n  rec = from(bucket: \"car\")\n    |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n    |> filter(fn: (r) => r.topic == \"pi/inventory\" and r._field == name)\n    |> group()\n    |> last()\n    |> findRecord(fn: (key) => true, idx: 0)\n  return if exists rec._value then rec._value else \"\"\n}\nrows = (kind, name) => strings.split(v: field(name: name), t: \", \")\n  |> array.filter(fn: (x) => x != \"\")\n  |> array.map(fn: (x) => ({kind: kind, name: x}))\n\narray.from(rows: array.concat(arr: array.concat(arr: rows(kind: \"Service ไม่ได้รัน\", name: \"services_down\"),\n  v: rows(kind: \"Container ไม่ได้รัน\", name: \"containers_down\")),\n  v: rows(kind: \"Bluetooth (pair)\", name: \"bt_paired\")))\n",
+     "refId": "A"
+    }
+   ],
+   "title": "ไม่ได้รัน และ Bluetooth",
+   "transformations": [
+    {
+     "id": "organize",
+     "options": {
+      "indexByName": {
+       "kind": 0,
+       "name": 1
+      }
+     }
+    }
+   ],
+   "type": "table"
+  },
+  {
+   "collapsed": false,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 36
+   },
+   "id": 15,
+   "panels": [],
+   "title": "7. รายงาน AI จาก Gemini (ai_report — กด R ใน keyboard_drive หรือทุก 5 นาที)",
+   "type": "row"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "ag5uu6masqeioc"
+   },
+   "description": "station/report.py สรุปข้อมูลการขับจาก InfluxDB แล้วให้ Gemini เขียนรายงาน (ไม่ขึ้นกับช่วงเวลาที่เลือก)",
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "align": "left",
+      "cellOptions": {
+       "type": "auto",
+       "wrapText": true
+      },
+      "inspect": true
+     }
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "_time"
+      },
+      "properties": [
+       {
+        "id": "custom.width",
+        "value": 170
+       },
+       {
+        "id": "displayName",
+        "value": "เวลา"
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "model"
+      },
+      "properties": [
+       {
+        "id": "custom.width",
+        "value": 170
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "text"
+      },
+      "properties": [
+       {
+        "id": "displayName",
+        "value": "รายงาน"
+       }
+      ]
+     }
+    ]
+   },
+   "gridPos": {
+    "h": 12,
+    "w": 16,
+    "x": 0,
+    "y": 37
+   },
+   "id": 16,
+   "options": {
+    "cellHeight": "lg",
+    "footer": {
+     "show": false
+    },
+    "showHeader": true
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "ag5uu6masqeioc"
+     },
+     "query": "from(bucket: \"car\")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r._measurement == \"ai_report\" and (r._field == \"text\" or r._field == \"model\"))\n  |> last()\n  |> pivot(rowKey: [\"_time\"], columnKey: [\"_field\"], valueColumn: \"_value\")\n  |> group()\n  |> keep(columns: [\"_time\", \"model\", \"text\"])",
+     "refId": "A"
+    }
+   ],
+   "title": "รายงานล่าสุดจาก Gemini",
+   "type": "table"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "ag5uu6masqeioc"
+   },
+   "description": "",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "decimals": 0,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "#EAB839",
+        "value": 100
+       },
+       {
+        "color": "red",
+        "value": 300
+       }
+      ]
+     },
+     "unit": "ms"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 4,
+    "x": 16,
+    "y": 37
+   },
+   "id": 17,
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "textMode": "value"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "ag5uu6masqeioc"
+     },
+     "query": "from(bucket: \"car\")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r._measurement == \"ai_report\" and r._field == \"rtt_p50_ms\")\n  |> last()\n  |> map(fn: (r) => ({r with _field: \"rtt_p50_ms\"}))",
+     "refId": "A"
+    }
+   ],
+   "title": "RTT p50 (รอบรายงาน)",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "ag5uu6masqeioc"
+   },
+   "description": "",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "decimals": 0,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "#EAB839",
+        "value": 300
+       },
+       {
+        "color": "red",
+        "value": 800
+       }
+      ]
+     },
+     "unit": "ms"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 4,
+    "x": 20,
+    "y": 37
+   },
+   "id": 18,
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "textMode": "value"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "ag5uu6masqeioc"
+     },
+     "query": "from(bucket: \"car\")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r._measurement == \"ai_report\" and r._field == \"rtt_p95_ms\")\n  |> last()\n  |> map(fn: (r) => ({r with _field: \"rtt_p95_ms\"}))",
+     "refId": "A"
+    }
+   ],
+   "title": "RTT p95",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "ag5uu6masqeioc"
+   },
+   "description": "",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "decimals": 0,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "blue",
+        "value": null
+       }
+      ]
+     },
+     "unit": "none"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 4,
+    "x": 16,
+    "y": 41
+   },
+   "id": 19,
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "textMode": "value"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "ag5uu6masqeioc"
+     },
+     "query": "from(bucket: \"car\")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r._measurement == \"ai_report\" and r._field == \"auto_brake_events\")\n  |> last()\n  |> map(fn: (r) => ({r with _field: \"auto_brake_events\"}))",
+     "refId": "A"
+    }
+   ],
+   "title": "Auto-brake ในรอบรายงาน",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "ag5uu6masqeioc"
+   },
+   "description": "",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "decimals": 0,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "red",
+        "value": 1
+       }
+      ]
+     },
+     "unit": "none"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 4,
+    "x": 20,
+    "y": 41
+   },
+   "id": 20,
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "textMode": "value"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "ag5uu6masqeioc"
+     },
+     "query": "from(bucket: \"car\")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r._measurement == \"ai_report\" and r._field == \"disconnects\")\n  |> last()\n  |> map(fn: (r) => ({r with _field: \"disconnects\"}))",
+     "refId": "A"
+    }
+   ],
+   "title": "MQTT หลุด",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "ag5uu6masqeioc"
+   },
+   "description": "",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "decimals": 0,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "blue",
+        "value": null
+       }
+      ]
+     },
+     "unit": "s"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 4,
+    "x": 16,
+    "y": 45
+   },
+   "id": 21,
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "textMode": "value"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "ag5uu6masqeioc"
+     },
+     "query": "from(bucket: \"car\")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r._measurement == \"ai_report\" and r._field == \"moving_s\")\n  |> last()\n  |> map(fn: (r) => ({r with _field: \"moving_s\"}))",
+     "refId": "A"
+    }
+   ],
+   "title": "เวลาขับจริง",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "ag5uu6masqeioc"
+   },
+   "description": "",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "decimals": 0,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "blue",
+        "value": null
+       }
+      ]
+     },
+     "unit": "m"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 4,
+    "x": 20,
+    "y": 45
+   },
+   "id": 22,
+   "options": {
+    "colorMode": "value",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "textMode": "value"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "ag5uu6masqeioc"
+     },
+     "query": "from(bucket: \"car\")\n  |> range(start: -30d)\n  |> filter(fn: (r) => r._measurement == \"ai_report\" and r._field == \"window_min\")\n  |> last()\n  |> map(fn: (r) => ({r with _field: \"window_min\"}))",
+     "refId": "A"
+    }
+   ],
+   "title": "ช่วงข้อมูลที่สรุป",
+   "type": "stat"
+  },
+  {
+   "collapsed": false,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 49
+   },
+   "id": 23,
+   "panels": [],
+   "title": "8. ความปลอดภัยและเครือข่ายของรถ (car/sensors)",
+   "type": "row"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "ag5uu6masqeioc"
+   },
+   "description": "คำสั่ง car/cmd มาห่างเกิน 600 ms ระหว่างที่รถถูกสั่งให้วิ่ง → รถหยุดเอง (สะสมตั้งแต่บูต)",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "decimals": 0,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "#EAB839",
+        "value": 1
+       },
+       {
+        "color": "red",
+        "value": 10
+       }
+      ]
+     },
+     "unit": "none"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 4,
+    "x": 0,
+    "y": 50
+   },
+   "id": 24,
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "textMode": "value"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "ag5uu6masqeioc"
+     },
+     "query": "from(bucket: \"car\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.topic == \"car/sensors\" and r._field == \"wd_trips\")\n  |> last()\n  |> map(fn: (r) => ({r with _field: \"wd_trips\"}))",
+     "refId": "A"
+    }
+   ],
+   "title": "Watchdog หยุดรถ",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "ag5uu6masqeioc"
+   },
+   "description": "loop() ค้างเกิน 150 ms → safety task เบรกมอเตอร์ (สะสมตั้งแต่บูต)",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "decimals": 0,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "#EAB839",
+        "value": 1
+       },
+       {
+        "color": "red",
+        "value": 10
+       }
+      ]
+     },
+     "unit": "none"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 4,
+    "x": 4,
+    "y": 50
+   },
+   "id": 25,
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "textMode": "value"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "ag5uu6masqeioc"
+     },
+     "query": "from(bucket: \"car\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.topic == \"car/sensors\" and r._field == \"stall_stops\")\n  |> last()\n  |> map(fn: (r) => ({r with _field: \"stall_stops\"}))",
+     "refId": "A"
+    }
+   ],
+   "title": "Safety task เบรก",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "ag5uu6masqeioc"
+   },
+   "description": "วิ่งตรงแต่หัวรถเบนเกิน 45° → หยุดรถ (ควรเป็น 0)",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "decimals": 0,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "#EAB839",
+        "value": 1
+       },
+       {
+        "color": "red",
+        "value": 10
+       }
+      ]
+     },
+     "unit": "none"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 4,
+    "x": 8,
+    "y": 50
+   },
+   "id": 26,
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "textMode": "value"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "ag5uu6masqeioc"
+     },
+     "query": "from(bucket: \"car\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.topic == \"car/sensors\" and r._field == \"spin_trips\")\n  |> last()\n  |> map(fn: (r) => ({r with _field: \"spin_trips\"}))",
+     "refId": "A"
+    }
+   ],
+   "title": "Spin guard",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "ag5uu6masqeioc"
+   },
+   "description": "telemetry/ack ที่ข้ามเพราะ WiFi ส่งไม่ทัน แทนที่จะรอจน loop ค้าง",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "decimals": 0,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "#EAB839",
+        "value": 1
+       },
+       {
+        "color": "red",
+        "value": 10
+       }
+      ]
+     },
+     "unit": "none"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 4,
+    "x": 12,
+    "y": 50
+   },
+   "id": 27,
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "textMode": "value"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "ag5uu6masqeioc"
+     },
+     "query": "from(bucket: \"car\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.topic == \"car/sensors\" and r._field == \"tx_skip\")\n  |> last()\n  |> map(fn: (r) => ({r with _field: \"tx_skip\"}))",
+     "refId": "A"
+    }
+   ],
+   "title": "ข้ามการส่ง (socket เต็ม)",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "ag5uu6masqeioc"
+   },
+   "description": "อ่าน MPU6050 ไม่สำเร็จ/ค่าเพี้ยน (ควรเป็น 0)",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "decimals": 0,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "#EAB839",
+        "value": 1
+       },
+       {
+        "color": "red",
+        "value": 10
+       }
+      ]
+     },
+     "unit": "none"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 4,
+    "x": 16,
+    "y": 50
+   },
+   "id": 28,
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "textMode": "value"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "ag5uu6masqeioc"
+     },
+     "query": "from(bucket: \"car\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.topic == \"car/sensors\" and r._field == \"mpu_err\")\n  |> last()\n  |> map(fn: (r) => ({r with _field: \"mpu_err\"}))",
+     "refId": "A"
+    }
+   ],
+   "title": "Gyro อ่านพลาด",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "ag5uu6masqeioc"
+   },
+   "description": "ความแรงสัญญาณที่รถ",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "thresholds"
+     },
+     "decimals": 0,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "red",
+        "value": null
+       },
+       {
+        "color": "#EAB839",
+        "value": -75
+       },
+       {
+        "color": "green",
+        "value": -65
+       }
+      ]
+     },
+     "unit": "dBm"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 4,
+    "w": 4,
+    "x": 20,
+    "y": 50
+   },
+   "id": 29,
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none",
+    "justifyMode": "center",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "textMode": "value"
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "ag5uu6masqeioc"
+     },
+     "query": "from(bucket: \"car\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.topic == \"car/sensors\" and r._field == \"rssi\")\n  |> last()\n  |> map(fn: (r) => ({r with _field: \"rssi\"}))",
+     "refId": "A"
+    }
+   ],
+   "title": "WiFi RSSI",
+   "type": "stat"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "ag5uu6masqeioc"
+   },
+   "description": "rx_gap_ms = ช่วงห่าง car/cmd นานสุด (เส้นเหลือง 600 ms = watchdog) ; loop_max_ms = loop ค้างนานสุด (safety task เบรกที่ 150 ms)",
+   "fieldConfig": {
+    "defaults": {
+     "color": {
+      "mode": "palette-classic"
+     },
+     "custom": {
+      "drawStyle": "line",
+      "fillOpacity": 10,
+      "lineWidth": 1,
+      "showPoints": "never",
+      "spanNulls": false,
+      "thresholdsStyle": {
+       "mode": "line+area"
+      }
+     },
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "transparent",
+        "value": null
+       },
+       {
+        "color": "#EAB83933",
+        "value": 150
+       },
+       {
+        "color": "#F2495C33",
+        "value": 600
+       }
+      ]
+     },
+     "unit": "ms"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 54
+   },
+   "id": 30,
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    }
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "ag5uu6masqeioc"
+     },
+     "query": "from(bucket: \"car\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.topic == \"car/sensors\" and r._field == \"rx_gap_ms\")\n  |> aggregateWindow(every: v.windowPeriod, fn: max, createEmpty: false)\n  |> map(fn: (r) => ({r with _field: \"rx_gap_ms\"}))",
+     "refId": "A"
+    },
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "ag5uu6masqeioc"
+     },
+     "query": "from(bucket: \"car\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.topic == \"car/sensors\" and r._field == \"loop_max_ms\")\n  |> aggregateWindow(every: v.windowPeriod, fn: max, createEmpty: false)\n  |> map(fn: (r) => ({r with _field: \"loop_max_ms\"}))",
+     "refId": "B"
+    }
+   ],
+   "title": "ช่วงห่างคำสั่ง และ loop ค้าง (ms)",
+   "type": "timeseries"
+  },
+  {
+   "datasource": {
+    "type": "influxdb",
+    "uid": "ag5uu6masqeioc"
+   },
+   "description": "hdg = มุมหัวรถสะสม (deg) ; yaw_dps = อัตราหมุน ; corr = ค่าที่ heading hold สั่งแก้",
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "drawStyle": "line",
+      "fillOpacity": 10,
+      "lineWidth": 1,
+      "showPoints": "never",
+      "spanNulls": false
+     },
+     "unit": "none"
+    },
+    "overrides": []
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 54
+   },
+   "id": 31,
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    }
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "ag5uu6masqeioc"
+     },
+     "query": "from(bucket: \"car\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.topic == \"car/sensors\" and r._field == \"hdg\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({r with _field: \"hdg\"}))",
+     "refId": "A"
+    },
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "ag5uu6masqeioc"
+     },
+     "query": "from(bucket: \"car\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.topic == \"car/sensors\" and r._field == \"yaw_dps\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({r with _field: \"yaw_dps\"}))",
+     "refId": "B"
+    },
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "ag5uu6masqeioc"
+     },
+     "query": "from(bucket: \"car\")\n  |> range(start: v.timeRangeStart, stop: v.timeRangeStop)\n  |> filter(fn: (r) => r.topic == \"car/sensors\" and r._field == \"corr\")\n  |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty: false)\n  |> map(fn: (r) => ({r with _field: \"corr\"}))",
+     "refId": "C"
+    }
+   ],
+   "title": "ทิศหัวรถ (heading hold)",
+   "type": "timeseries"
+  }
+ ],
+ "preload": false,
+ "schemaVersion": 40,
+ "tags": [],
+ "templating": {
+  "list": []
+ },
+ "timepicker": {},
+ "timezone": "browser",
+ "title": "Gesture Controlled IoT Car V2",
+ "uid": "dg5uvlwz7ucxsd",
+ "version": 30,
+ "weekStart": "",
+ "refresh": "5s"
 }
