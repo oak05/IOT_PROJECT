@@ -3,7 +3,7 @@
 import argparse
 import math
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Optional
 
@@ -12,9 +12,9 @@ import mediapipe as mp
 import numpy as np
 
 if __package__:
-    from .gesture_control import Axis, CONTROL_MODES, HandPose, PreviewController, VEHICLES
+    from .gesture_control import Axis, CONTROL_MODES, HandPose, PreviewController, STOP, VEHICLES
 else:
-    from gesture_control import Axis, CONTROL_MODES, HandPose, PreviewController, VEHICLES
+    from gesture_control import Axis, CONTROL_MODES, HandPose, PreviewController, STOP, VEHICLES
 
 
 MIN_HANDEDNESS_SCORE = 0.80
@@ -22,6 +22,42 @@ STRAIGHT_DEGREES = 15.0
 FULL_STEER_DEGREES = 55.0
 WHEEL_STRAIGHT_DEGREES = 10.0
 WHEEL_FULL_STEER_DEGREES = 44.0
+# Past full steer the wheel keeps steering fully up to this turn. Beyond it is a stop zone,
+# so the steering sign can only flip (at 180°) well inside that zone.
+WHEEL_MAX_DEGREES = 120.0
+# Past this turn the hands are stacked or crossed, and only thumbs that follow the wheel
+# (within 45° of its up) tell which way it turned. Thumbs pointing down must not read as a turn.
+WHEEL_FOLLOW_DEGREES = 80.0
+WHEEL_FOLLOW_THUMB_LEAN = 0.7
+WHEEL_MIN_GRIP_GAP = 0.17
+# Above 1 the wheel is finer near straight and reaches full steer at the same angle.
+WHEEL_STEER_CURVE = 1.5
+# One Euro filter on the wheel angle, in degrees: the cutoff (Hz) at rest, and how much each
+# degree per second of turning raises it. Lower the first for less jitter, raise the second for less lag.
+WHEEL_FILTER_MIN_CUTOFF = 1.0
+WHEEL_FILTER_BETA = 0.05
+# The gap between the hands sets the forward speed: spread them to speed up, bring them together
+# to slow down. The gap is counted in hand sizes, so sitting nearer the camera changes nothing, and
+# compared with the driver's own neutral gap. Within the steady band of neutral the speed stays at
+# THROTTLE_MID; the limits are reached at THROTTLE_FULL_SPREAD times the neutral gap.
+THROTTLE_MID = 0.40
+THROTTLE_LIMITS = (0.20, 0.60)
+THROTTLE_STEADY_BAND = 0.12
+THROTTLE_FULL_SPREAD = (0.70, 1.45)
+# The neutral gap is the one held over the first moments of a grip. It is kept through pauses
+# shorter than SPREAD_FORGET_SECONDS, so a tracker dropout does not reset the speed.
+SPREAD_SETTLE_SECONDS = 0.8
+SPREAD_FORGET_SECONDS = 3.0
+# A moving command survives tracker dropouts this short. These poses are deliberate and stop at once.
+HOLD_SECONDS = 0.120
+# A driving pose that returns this soon after a dropout resumes at once instead of waiting
+# out the debounce again. The MQTT controller uses the same gap.
+RESUME_SECONDS = 0.500
+# A plain thumbs-up measures about 1.18 finger reach and 0.40 thumb clearance, a fist with the thumb
+# tucked about -0.44 clearance and an extended finger 1.78 reach. Sit between, not on the thumbs-up.
+GRIP_MAX_FINGER_REACH = 1.24
+GRIP_MIN_THUMB_CLEARANCE = 0.25
+IMMEDIATE_STOP_LABELS = {"Closed_Fist", "Palm facing camera", "Gojo pose"}
 WINDOW = "Gesture car | Camera test"
 MODEL_PATH = Path(__file__).with_name("gesture_recognizer.task")
 
@@ -36,6 +72,10 @@ class GestureReading:
     matched_frames: int
     axis: Optional[Axis]
     hand_angle_deg: Optional[float]
+    # Every tracked hand as 21 (x, y) points, so the UI can show a hand that formed no accepted pose.
+    hands: tuple = ()
+    # Hand gap over the driver's neutral gap while the wheel is gripped: above 1 speeds up, below slows.
+    spread_ratio: Optional[float] = None
 
 
 def finger_shape(hand, base):
@@ -60,11 +100,11 @@ def point_direction(vectors):
     return direction / max(np.linalg.norm(direction), 1e-6)
 
 
-def steered_pose(label, axis, angle, straight, full_steer, direction=None):
+def steered_pose(label, axis, angle, straight, full_steer, direction=None, curve=1.0):
     if angle is None:
         return HandPose(label, direction, axis)
     proportional = (abs(angle) - straight) / (full_steer - straight)
-    steer = math.copysign(min(proportional, 1.0), angle) if proportional > 0 else 0.0
+    steer = math.copysign(min(proportional, 1.0) ** curve, angle) if proportional > 0 else 0.0
     if direction is None:
         direction = "left" if steer < 0 else "right" if steer > 0 else "up"
     return HandPose(label, direction, axis, angle, steer)
@@ -161,9 +201,67 @@ def detect_pose(result, scale):
     return steered_pose("Two fingers", (base, tip), angle, STRAIGHT_DEGREES, FULL_STEER_DEGREES)
 
 
-def thumb_extended(image, world, scale):
+def wheel_pose(label, axis, angle, direction=None):
+    return steered_pose(label, axis, angle, WHEEL_STRAIGHT_DEGREES, WHEEL_FULL_STEER_DEGREES,
+                        direction, WHEEL_STEER_CURVE)
+
+
+def wheel_throttle(ratio):
+    """Forward speed for hands held `ratio` times as far apart as the driver's neutral grip."""
+    low, high = THROTTLE_LIMITS
+    narrow, wide = THROTTLE_FULL_SPREAD
+    if ratio > 1 + THROTTLE_STEADY_BAND:
+        share = (ratio - 1 - THROTTLE_STEADY_BAND) / (wide - 1 - THROTTLE_STEADY_BAND)
+        return min(high, THROTTLE_MID + (high - THROTTLE_MID) * share)
+    if ratio < 1 - THROTTLE_STEADY_BAND:
+        share = (1 - THROTTLE_STEADY_BAND - ratio) / (1 - THROTTLE_STEADY_BAND - narrow)
+        return max(low, THROTTLE_MID - (THROTTLE_MID - low) * share)
+    return THROTTLE_MID
+
+
+def palm_size(points):
+    """Distance round the palm. Unlike the hand's full extent, it does not change with the fingers."""
+    ring = points[[0, 5, 9, 13, 17, 0], :2]
+    return float(np.linalg.norm(np.diff(ring, axis=0), axis=1).sum())
+
+
+class OneEuroFilter:
+    """Low-pass filter whose cutoff rises with speed: steady when still, quick when moving.
+
+    Casiez, Roussel and Vogel, CHI 2012.
+    """
+
+    def __init__(self, min_cutoff, beta, rate_cutoff=1.0):
+        self.min_cutoff, self.beta, self.rate_cutoff = min_cutoff, beta, rate_cutoff
+        self.reset()
+
+    def reset(self):
+        self.raw = None
+
+    @staticmethod
+    def blend(cutoff, interval):
+        return 1 / (1 + 1 / (2 * math.pi * cutoff * interval))
+
+    def __call__(self, value, now):
+        if self.raw is None or now <= self.time:
+            self.raw, self.value, self.rate, self.time = value, value, 0.0, now
+            return value
+        interval = now - self.time
+        self.rate += self.blend(self.rate_cutoff, interval) * ((value - self.raw) / interval - self.rate)
+        cutoff = self.min_cutoff + self.beta * abs(self.rate)
+        self.value += self.blend(cutoff, interval) * (value - self.value)
+        self.raw, self.time = value, now
+        return self.value
+
+
+def thumb_direction(image, scale):
+    thumb = ((image * scale)[4] - (image * scale)[2])[:2]
+    return thumb / max(np.linalg.norm(thumb), 1e-6)
+
+
+def thumb_extended(image, world, scale, wheel_up):
     fingers = [finger_shape(world, base) for base in (5, 9, 13, 17)]
-    if not all(reach <= 1.17 for _, reach in fingers) or finger_shape(world, 1)[0] < 0.85:
+    if not all(reach <= GRIP_MAX_FINGER_REACH for _, reach in fingers) or finger_shape(world, 1)[0] < 0.85:
         return False
 
     points = (image * scale)[:, :2]
@@ -176,7 +274,9 @@ def thumb_extended(image, world, scale):
     direction = thumb / length
     # A tucked thumb can look raised in a close-up. Require it to project past the knuckles.
     clearance = points[4] @ direction - np.max(points[5:] @ direction)
-    return direction[1] < -0.29 and clearance >= 0.40 * palm_length
+    # Wrists turn with the wheel, so a thumb counts as raised along the wheel's up as well as the image's.
+    raised = max(-direction[1], float(direction @ wheel_up))
+    return raised > 0.29 and clearance >= GRIP_MIN_THUMB_CLEARANCE * palm_length
 
 
 def is_gojo_pose(result, scale):
@@ -213,24 +313,34 @@ def detect_wheel_pose(result, scale):
     worlds = [point_array(hand) for hand in result.hand_world_landmarks]
     grips = sorted(image[[0, 9], :2].mean(axis=0).tolist() for image in images)
     left, right = grips
-    spread = right[0] - left[0]
-    if spread < 0.17:
+    across = np.array([(right[0] - left[0]) * scale[0], right[1] - left[1]])
+    # Measure the gap along the wheel: a turned wheel brings the hands together horizontally.
+    gap = np.linalg.norm(across)
+    if gap < WHEEL_MIN_GRIP_GAP * scale[0]:
         return HandPose("Wheel too close")
-    angle = math.degrees(math.atan2(right[1] - left[1], spread * scale[0]))
-    if abs(angle) > 65:
+    wheel_up = np.array([across[1], -across[0]]) / gap
+    # Sorting by X swaps the hands once the wheel passes 90°. The thumbs point along the
+    # wheel's up, so thumbs leaning the other way mean the hands have crossed over.
+    lean = float(np.mean([thumb_direction(image, scale) for image in images], axis=0) @ wheel_up)
+    if lean < 0:
+        across, wheel_up = -across, -wheel_up
+    angle = math.degrees(math.atan2(across[1], across[0]))
+    if abs(angle) > WHEEL_MAX_DEGREES:
+        return HandPose("Wheel waiting")
+    if abs(angle) > WHEEL_FOLLOW_DEGREES and abs(lean) < WHEEL_FOLLOW_THUMB_LEAN:
         return HandPose("Wheel waiting")
 
-    if all(thumb_extended(image, world, scale) for image, world in zip(images, worlds)):
-        return steered_pose("Wheel grip", (tuple(left), tuple(right)), angle,
-                            WHEEL_STRAIGHT_DEGREES, WHEEL_FULL_STEER_DEGREES)
+    if all(thumb_extended(image, world, scale, wheel_up) for image, world in zip(images, worlds)):
+        hand_size = float(np.mean([palm_size(image * scale) for image in images]))
+        spread = float(gap / hand_size) if hand_size > 1e-6 else None
+        return replace(wheel_pose("Wheel grip", (tuple(left), tuple(right)), angle), spread=spread)
 
     if len(result.handedness) == 2 and all(
         is_open_hand(world, [finger_shape(world, base) for base in (5, 9, 13, 17)])
         and open_hand_pose(image, world, handedness, scale).direction == "back_of_hand"
         for image, world, handedness in zip(images, worlds, result.handedness)
     ):
-        return steered_pose("Both backs of hands", (tuple(left), tuple(right)), angle,
-                            WHEEL_STRAIGHT_DEGREES, WHEEL_FULL_STEER_DEGREES, "back_of_hand")
+        return wheel_pose("Both backs of hands", (tuple(left), tuple(right)), angle, "back_of_hand")
     return HandPose("Wheel waiting")
 
 
@@ -238,13 +348,28 @@ class GestureTracker:
     def __init__(self, model_path, mode="gesture", vehicle="tuktuk"):
         options = mp.tasks.vision.GestureRecognizerOptions(
             base_options=mp.tasks.BaseOptions(model_asset_path=str(model_path)),
-            # Detect each frame independently and debounce the command separately.
-            running_mode=mp.tasks.vision.RunningMode.IMAGE,
+            # Follow hands from frame to frame. Detecting each frame afresh loses fists and
+            # turned hands most of the time; a hand found once is far easier to keep.
+            running_mode=mp.tasks.vision.RunningMode.VIDEO,
             num_hands=2,
         )
         self.recognizer = mp.tasks.vision.GestureRecognizer.create_from_options(options)
-        self.controller = PreviewController(vehicle)
-        self.detect = detect_wheel_pose if mode == "wheel" else detect_pose
+        # Only the simulator and camera preview read commands from here; try curved driving there.
+        self.controller = PreviewController(vehicle, arc=True)
+        self.wheel = mode == "wheel"
+        self.detect = detect_wheel_pose if self.wheel else detect_pose
+        self.timestamp_ms = 0
+        self.smoothed = None
+        self.angle_filter = OneEuroFilter(WHEEL_FILTER_MIN_CUTOFF, WHEEL_FILTER_BETA)
+        self.spread_filter = OneEuroFilter(1.0, 0.0)
+        self.neutral_spread = None
+        self.neutral_samples = []
+        self.neutral_since = self.last_grip = float("-inf")
+        # Current hand gap over the neutral gap while the wheel is gripped, for the UI.
+        self.spread_ratio = None
+        self.held = STOP
+        self.last_drive = float("-inf")
+        self.resume_mode = None
 
     def __enter__(self):
         return self
@@ -255,17 +380,70 @@ class GestureTracker:
     def observe(self, mirrored_frame):
         rgb = cv2.cvtColor(mirrored_frame, cv2.COLOR_BGR2RGB)
         image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
-        result = self.recognizer.recognize(image)
+        # Video mode needs strictly increasing timestamps.
+        self.timestamp_ms = max(self.timestamp_ms + 1, time.monotonic_ns() // 1_000_000)
+        result = self.recognizer.recognize_for_video(image, self.timestamp_ms)
         height, width = mirrored_frame.shape[:2]
         # Image-space Z uses roughly the scale of X. Convert all axes to image-height units.
         scale = (width / height, 1, width / height)
-        return self.detect(result, scale), result.hand_landmarks, scale[0]
+        pose = self.detect(result, scale)
+        return (self.smooth(pose) if self.wheel else pose), result.hand_landmarks, scale[0]
+
+    def smooth(self, pose):
+        """Damp jitter in the wheel angle and hand gap while the same pose is held."""
+        if pose.hand_angle_deg is None or pose.label != self.smoothed:
+            self.angle_filter.reset()
+            self.spread_filter.reset()
+        self.smoothed = pose.label if pose.hand_angle_deg is not None else None
+        self.spread_ratio = None
+        if self.smoothed is None:
+            return pose
+        now = self.timestamp_ms / 1000
+        angle = self.angle_filter(pose.hand_angle_deg, now)
+        if pose.direction == "back_of_hand":
+            return wheel_pose(pose.label, pose.axis, angle, "back_of_hand")
+        if pose.spread is None:
+            return wheel_pose(pose.label, pose.axis, angle)
+        self.spread_ratio = self.against_neutral(self.spread_filter(pose.spread, now), now)
+        return replace(wheel_pose(pose.label, pose.axis, angle), throttle=wheel_throttle(self.spread_ratio))
+
+    def against_neutral(self, spread, now):
+        """The hand gap as a multiple of the gap this driver settled on when taking the wheel."""
+        if self.neutral_spread is None or now - self.last_grip > SPREAD_FORGET_SECONDS:
+            self.neutral_samples, self.neutral_since = [], now
+        self.last_grip = now
+        if now - self.neutral_since <= SPREAD_SETTLE_SECONDS:
+            self.neutral_samples.append(spread)
+            self.neutral_spread = float(np.median(self.neutral_samples))
+        return spread / self.neutral_spread
+
+    def command(self, pose, now):
+        """Debounced motion that rides through one-off tracker dropouts.
+
+        The MQTT controller applies its own hold, so vision.py publishes poses from observe().
+        """
+        driving = pose.hand_angle_deg is not None or pose.direction == "back_of_hand"
+        if (not driving and pose.label not in IMMEDIATE_STOP_LABELS and self.held != STOP
+                and now - self.last_drive <= HOLD_SECONDS):
+            return self.held  # keep going and keep the debounce state
+        if pose.label in IMMEDIATE_STOP_LABELS:
+            self.resume_mode = None
+        elif driving and self.resume_mode and now - self.last_drive <= RESUME_SECONDS:
+            self.controller.confirm(self.resume_mode)  # update() still resets if the mode changed
+            self.resume_mode = None  # one attempt, or a changed mode could never finish its debounce
+        self.held = self.controller.update(pose)
+        if driving and self.held != STOP:
+            self.last_drive = now
+            self.resume_mode = self.controller.mode
+        return self.held
 
     def read(self, mirrored_frame):
-        pose, _, _ = self.observe(mirrored_frame)
-        command, speed, steer = self.controller.update(pose)
+        pose, hands, _ = self.observe(mirrored_frame)
+        command, speed, steer = self.command(pose, time.monotonic())
+        points = tuple(tuple((round(point.x, 3), round(point.y, 3)) for point in hand) for hand in hands)
         return GestureReading(command, speed, steer, pose.label, pose.direction,
-                              self.controller.frames, pose.axis, pose.hand_angle_deg)
+                              self.controller.frames, pose.axis, pose.hand_angle_deg, points,
+                              None if self.spread_ratio is None else round(self.spread_ratio, 3))
 
 
 def annotate_hand(frame, axis):

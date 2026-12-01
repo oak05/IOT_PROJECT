@@ -19,6 +19,7 @@ PAGE_FILES = {
     "/style.css": "style.css",
     "/app.js": "app.js",
     "/simulator.js": "simulator.js",
+    "/world.js": "world.js",
     "/chase-view.js": "chase-view.js",
     "/media/gojo.mp4": "media/gojo.mp4",
 }

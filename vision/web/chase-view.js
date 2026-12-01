@@ -5,6 +5,7 @@ const vertexSource = `
   uniform vec3 uOrigin;
   uniform vec2 uYaw;
   uniform vec2 uRoll;
+  uniform vec2 uLean;
   uniform vec3 uCamera;
   uniform vec3 uRight;
   uniform vec3 uUp;
@@ -15,10 +16,15 @@ const vertexSource = `
   varying mediump float vDepth;
 
   void main() {
-    vec3 local = vec3(
+    vec3 rolled = vec3(
       aPosition.x,
       aPosition.y * uRoll.x - aPosition.z * uRoll.y,
       aPosition.y * uRoll.y + aPosition.z * uRoll.x
+    );
+    vec3 local = vec3(
+      rolled.x * uLean.x - rolled.y * uLean.y,
+      rolled.x * uLean.y + rolled.y * uLean.x,
+      rolled.z
     );
     vec3 world = uOrigin + vec3(
       local.x * uYaw.x - local.z * uYaw.y,
@@ -75,6 +81,7 @@ function programFor(gl) {
 }
 
 const WHITE = "#ffffff";
+const KERB_HEIGHT = .17;
 
 function rgb(color) {
   const value = parseInt(color.slice(1), 16);
@@ -178,6 +185,8 @@ function cityMesh(scene) {
   for (const item of scene.buildings) building(mesh, item, scene.roofColors);
   for (const item of scene.obstacles) obstacle(mesh, item);
   for (const [x, z] of scene.treeSpots) tree(mesh, x, z);
+  // A raised kerb along every road edge shows where the car will be turned back.
+  for (const [x, z, w, d] of scene.kerbs) block(mesh, x, 0, z, w, KERB_HEIGHT, d, ["#c9c0a2", "#8d8870", "#a39c82"]);
 
   const { x, y: z } = scene.goal;
   for (const side of [-1, 1]) {
@@ -199,8 +208,6 @@ function tukTukMesh(braking) {
   const mesh = [];
   const body = ["#4ba9be", "#2a8098", "#225f78", "#358da3"];
   const post = ["#f9c676", "#a2725b", "#c49470"];
-  slab(mesh, -.94, -.81, 1.93, 2.67, .045, "#263b3c");
-  slab(mesh, -.37, -1.76, .79, 1.24, .044, "#263b3c");
   block(mesh, -.92, .25, -.59, 1.84, .48, 2.34, body);
   block(mesh, -.48, .28, -1.38, .96, .34, 1.18, body);
   block(mesh, -.31, .48, -1.75, .62, .39, .47, body);
@@ -232,7 +239,6 @@ function tukTukMesh(braking) {
 
 function carMesh(braking) {
   const mesh = [];
-  slab(mesh, -1.14, -1.82, 2.28, 3.83, .045, "#263b3c");
   block(mesh, -.99, .28, -1.80, 1.98, .58, 3.60,
     ["#5be0c3", "#499e94", "#3c9b90", "#4ecab1"]);
   block(mesh, -.83, .82, -1.62, 1.66, .16, .87, ["#82efd0", "#429c92"]);
@@ -246,6 +252,18 @@ function carMesh(braking) {
     block(mesh, x, .60, 1.79, .43, .18, .046,
       [braking ? "#ffbe93" : "#ec9270", "#8c3b3f", "#8c3b3f", braking ? "#ff765b" : "#db584b"]);
     block(mesh, x + .06, .64, -1.815, .26, .14, .030, ["#ffe6a7", "#fff0ad", "#a3ba9d"]);
+  }
+  return mesh;
+}
+
+// Ground shadows are separate from the bodies so they stay flat while a body pitches and leans.
+function shadowMesh(type) {
+  const mesh = [];
+  if (type === "car") {
+    slab(mesh, -1.14, -1.82, 2.28, 3.83, .045, "#263b3c");
+  } else {
+    slab(mesh, -.94, -.81, 1.93, 2.67, .045, "#263b3c");
+    slab(mesh, -.37, -1.76, .79, 1.24, .044, "#263b3c");
   }
   return mesh;
 }
@@ -356,7 +374,7 @@ export class ChaseView {
     if (!gl) return;
     const program = programFor(gl);
     gl.useProgram(program);
-    const uniforms = ["Origin", "Yaw", "Roll", "Camera", "Right", "Up", "Forward", "Focal", "Textured", "Road", "Haze"];
+    const uniforms = ["Origin", "Yaw", "Roll", "Lean", "Camera", "Right", "Up", "Forward", "Focal", "Textured", "Road", "Haze"];
     this.locations = Object.fromEntries(uniforms.map((name) => [name, gl.getUniformLocation(program, "u" + name)]));
     this.attributes = ["Position", "Color", "Uv"].map((name) => gl.getAttribLocation(program, "a" + name));
     this.attributes.forEach((attribute) => gl.enableVertexAttribArray(attribute));
@@ -366,6 +384,7 @@ export class ChaseView {
     this.city = upload(gl, cityMesh(scene));
     const bodies = { tuktuk: tukTukMesh, car: carMesh };
     this.vehicles = Object.fromEntries(Object.entries(scene.vehicles).map(([type, wheels]) => [type, {
+      shadow: upload(gl, shadowMesh(type)),
       body: upload(gl, bodies[type](false)),
       brake: upload(gl, bodies[type](true)),
       wheels: wheels.map(({ radius, width }) => upload(gl, rollingWheel(radius, width))),
@@ -386,12 +405,15 @@ export class ChaseView {
     gl.uniform1i(this.locations.Road, 0);
   }
 
-  drawMesh({ buffer, count }, textured, { x = 0, y = 0, z = 0, heading = 0, roll = 0 } = {}) {
+  // `roll` turns the mesh about its sideways axis (a spinning wheel, a body pitching nose up) and
+  // `lean` about its forward axis (a body leaning to its left).
+  drawMesh({ buffer, count }, textured, { x = 0, y = 0, z = 0, heading = 0, roll = 0, lean = 0 } = {}) {
     const gl = this.gl;
-    const { Origin, Yaw, Roll, Textured } = this.locations;
+    const { Origin, Yaw, Roll, Lean, Textured } = this.locations;
     gl.uniform3f(Origin, x, y, z);
     gl.uniform2f(Yaw, Math.cos(heading), Math.sin(heading));
     gl.uniform2f(Roll, Math.cos(roll), Math.sin(roll));
+    gl.uniform2f(Lean, Math.cos(lean), Math.sin(lean));
     gl.uniform1i(Textured, textured);
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     gl.vertexAttribPointer(this.attributes[0], 3, gl.FLOAT, false, 32, 0);
@@ -400,7 +422,10 @@ export class ChaseView {
     gl.drawArrays(gl.TRIANGLES, 0, count);
   }
 
-  draw({ x, z, heading, vehicleType, cameraHeading, wheelAngle, wheelRotations, braking, pedestrians, spaceTheme }) {
+  draw({
+    x, z, heading, vehicleType, cameraHeading, wheelAngle, wheelRotations, braking, pedestrians, spaceTheme,
+    pitch: bodyPitch = 0, lean = 0, shake = 0, pace = 0, time = 0,
+  }) {
     const gl = this.gl;
     const width = this.canvas.width;
     const height = this.canvas.height;
@@ -409,7 +434,8 @@ export class ChaseView {
     const cos = Math.cos(cameraHeading);
 
     const tukTuk = vehicleType === "tuktuk";
-    let distance = tukTuk ? 6.85 : 6.55;
+    // The camera drops back and widens its view a little with speed.
+    let distance = (tukTuk ? 6.85 : 6.55) + pace * .9;
     for (let probe = 2.8; probe < distance; probe += .32) {
       const atX = x - sin * probe;
       const atZ = z + cos * probe;
@@ -424,11 +450,14 @@ export class ChaseView {
     const pitch = Math.atan2(cameraHeight - (tukTuk ? .73 : .58), distance + 9);
     const rise = Math.sin(pitch);
     const level = Math.cos(pitch);
-    const focal = width / height < 1 ? 1.30 : 1.68;
+    const focal = (width / height < 1 ? 1.30 : 1.68) * (1 - pace * .07);
+    // An impact jolts the camera sideways and up for a moment.
+    const joltSide = shake * .16 * Math.sin(time * 71);
+    const joltUp = shake * .1 * Math.sin(time * 53 + 1.3);
 
     gl.viewport(0, 0, width, height);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.uniform3f(Camera, x - sin * distance, cameraHeight, z + cos * distance);
+    gl.uniform3f(Camera, x - sin * distance + cos * joltSide, cameraHeight + joltUp, z + cos * distance + sin * joltSide);
     gl.uniform3f(Right, cos, 0, sin);
     gl.uniform3f(Up, sin * rise, level, -cos * rise);
     gl.uniform3f(Forward, sin * level, -rise, -cos * level);
@@ -445,7 +474,8 @@ export class ChaseView {
     const vehicleCos = Math.cos(heading);
     const vehicleSin = Math.sin(heading);
     const model = this.vehicles[vehicleType];
-    this.drawMesh(braking ? model.brake : model.body, false, { x, z, heading });
+    this.drawMesh(model.shadow, false, { x, z, heading });
+    this.drawMesh(braking ? model.brake : model.body, false, { x, z, heading, roll: bodyPitch, lean });
     this.scene.vehicles[vehicleType].forEach((wheel, index) => {
       this.drawMesh(model.wheels[index], false, {
         x: x + wheel.x * vehicleCos - wheel.z * vehicleSin,

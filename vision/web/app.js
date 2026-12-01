@@ -65,7 +65,8 @@ const simulator = new DrivingSimulator(element("race-canvas"), element("mini-map
     alert.textContent = {
       braking: "เบรกอัตโนมัติ · เลี้ยวหลบหรือถอยหลัง",
       pedestrian: "หยุดให้คนข้ามถนน",
-      curb: "ถึงขอบถนน · ถอยหรือเลี้ยวกลับ",
+      curb: "ชนขอบถนน · เลี้ยวออกหรือถอยหลัง",
+      bump: "ชนสิ่งกีดขวาง · เลี้ยวออกหรือถอยหลัง",
       timeout: "สัญญาณคำสั่งขาด · รถหยุด",
       finished: "ถึงจุดหมายแล้ว",
     }[state] ?? "";
@@ -109,9 +110,35 @@ function displayCommand(command, speed, steer) {
   simulator.setControl(speed, steer);
 }
 
-function displayAxis(axis, wheel = false) {
+const handBones = [[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [9, 10, 11, 12], [13, 14, 15, 16],
+  [0, 17, 18, 19, 20], [5, 9, 13, 17]];
+
+// Faint skeleton for every hand the tracker sees, so a rejected pose still shows the hand was found.
+function displayHands(hands) {
+  const { width, height } = overlay;
+  overlayContext.strokeStyle = "#ffffff8c";
+  overlayContext.fillStyle = "#ffffffd9";
+  overlayContext.lineWidth = 1.5;
+  for (const hand of hands) {
+    for (const bone of handBones) {
+      overlayContext.beginPath();
+      bone.forEach((joint, at) => overlayContext[at ? "lineTo" : "moveTo"](hand[joint][0] * width, hand[joint][1] * height));
+      overlayContext.stroke();
+    }
+    for (const [x, y] of hand) {
+      overlayContext.beginPath();
+      overlayContext.arc(x * width, y * height, 2, 0, 2 * Math.PI);
+      overlayContext.fill();
+    }
+  }
+}
+
+// `spread` is the hand gap over the driver's neutral gap. The dashed ring marks neutral:
+// hands outside it speed the car up, hands inside slow it down.
+function displayAxis(axis, wheel = false, hands = [], spread = null) {
   const { width, height } = overlay;
   overlayContext.clearRect(0, 0, width, height);
+  displayHands(hands);
   if (!axis) return;
   const [[baseX, baseY], [fingerX, fingerY]] = axis;
   if (wheel) {
@@ -122,6 +149,16 @@ function displayAxis(axis, wheel = false) {
     overlayContext.strokeStyle = "#9ff8d280";
     overlayContext.lineWidth = 3;
     overlayContext.stroke();
+    if (spread) {
+      overlayContext.beginPath();
+      overlayContext.arc((baseX + fingerX) * width / 2, (baseY + fingerY) * height / 2,
+        radius / spread, 0, 2 * Math.PI);
+      overlayContext.setLineDash([7, 7]);
+      overlayContext.strokeStyle = "#ffffffb3";
+      overlayContext.lineWidth = 2;
+      overlayContext.stroke();
+      overlayContext.setLineDash([]);
+    }
   }
   overlayContext.strokeStyle = "#9ff8d2";
   overlayContext.fillStyle = "#9ff8d2";
@@ -275,9 +312,9 @@ function showReading(current, reading) {
   current.readings.push(now);
   const times = current.readings;
   const fps = times.length > 1 ? 1000 * (times.length - 1) / (now - times[0]) : null;
-  if (clipOverlay.hidden) displayCommand(reading.command, reading.speed, reading.steer);
-  else displayCommand("STOP", 0, 0);
-  displayAxis(reading.axis, current.mode === "wheel");
+  if (!clipOverlay.hidden) displayCommand("STOP", 0, 0);
+  else if (!keyTimer) displayCommand(reading.command, reading.speed, reading.steer);
+  displayAxis(reading.axis, current.mode === "wheel", reading.hands ?? [], reading.spread_ratio);
   element("gesture-label").textContent = gestureLabels[reading.label] ?? reading.label;
   element("gesture-direction").textContent = fingerDirections[reading.direction]
     ?? (reading.axis ? "ทิศไม่ชัด" : "—");
@@ -353,6 +390,49 @@ function updateVehicleGuide() {
     ? "หันหลังมือทั้งสองเข้ากล้อง แล้วเอียงแนวมือเพื่อเลี้ยว"
     : "หันหลังมือทั้งสองเข้ากล้อง แล้ววางมือระดับเดียวกัน";
 }
+
+// Keyboard driving, for trying the simulator without a camera. It sends the same kind of
+// command as a hand pose would and takes over from the camera while a key is held.
+const driveKeys = {
+  KeyW: "forward", ArrowUp: "forward", KeyS: "reverse", ArrowDown: "reverse",
+  KeyA: "left", ArrowLeft: "left", KeyD: "right", ArrowRight: "right",
+};
+const keyInterval = 1000 / 30;
+// Same rule as the gesture controller: a steering tuk-tuk slows to 40% of its speed at full steer.
+const heldKeys = new Set();
+let keySteer = 0;
+let keyTimer = 0;
+
+function driveFromKeys() {
+  const forward = heldKeys.has("forward") - heldKeys.has("reverse");
+  const turn = heldKeys.has("right") - heldKeys.has("left");
+  const car = vehicleType.value === "car";
+  // A tap is a small correction and a hold builds up to full steer.
+  const change = (turn ? 2.6 : 5) * keyInterval / 1000;
+  keySteer += Math.max(-change, Math.min(change, turn - keySteer));
+  if (!heldKeys.size && !keySteer) {
+    clearInterval(keyTimer);
+    keyTimer = 0;
+    displayCommand("STOP", 0, 0);
+    return;
+  }
+  const steer = Math.round(keySteer * 100) / 100;
+  const pace = forward > 0 ? .40 : forward < 0 ? -.25 : 0;
+  const speed = clipOverlay.hidden ? Math.round(pace * (car ? 1 : 1 - .6 * steer ** 2) * 100) / 100 : 0;
+  const turning = clipOverlay.hidden && (car ? speed : true) ? steer : 0;
+  const command = speed < 0 ? "REVERSE" : turning < -.1 ? "LEFT" : turning > .1 ? "RIGHT" : speed > 0 ? "FORWARD" : "STOP";
+  displayCommand(command, speed, turning);
+}
+
+window.addEventListener("keydown", (event) => {
+  const key = driveKeys[event.code];
+  if (!key || event.ctrlKey || event.metaKey || event.altKey || event.target.closest?.("select, input, textarea")) return;
+  event.preventDefault();
+  heldKeys.add(key);
+  if (!keyTimer) keyTimer = setInterval(driveFromKeys, keyInterval);
+});
+window.addEventListener("keyup", (event) => heldKeys.delete(driveKeys[event.code]));
+window.addEventListener("blur", () => heldKeys.clear());
 
 controlMode.value = "wheel";
 vehicleType.value = "tuktuk";
