@@ -214,8 +214,7 @@ export function attachHud(simulator) {
     toggle.focus({ preventScroll: true });
   });
   window.addEventListener("keydown", (event) => {
-    if (event.ctrlKey || event.metaKey || event.altKey || event.target.closest?.("select, input, textarea")) return;
-    if (driveCodes.has(event.code)) startDrive();
+    if (driveCodes.has(event.code) && !event.ctrlKey && !event.metaKey && !event.altKey) startDrive();
   });
   new MutationObserver(() => {
     if (toggle.dataset.running === "true") startDrive();

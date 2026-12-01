@@ -363,34 +363,6 @@ h2 { font: 600 1.05rem/1.4 var(--display); }
 .signs li.is-active { border-left-color: var(--plate); background: var(--deck); }
 .signs li.is-active .sign { transform: scale(1.12); }
 
-/* ---- Rail pages: the poses, or questions about the drive ---- */
-.rail-pages { min-width: 0; }
-.rail-pages > .segments { margin-bottom: .7rem; }
-.chat-log { list-style: none; display: grid; gap: 1rem; max-height: min(24rem, 52svh); margin: .8rem 0 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-.chat-log:empty { display: none; }
-/* Beside the road with the camera on, the panel above is taller, so the log gives way to keep the question box on screen. */
-@media (min-width: 68.01rem) {
-  .rail:has(.view[data-live="true"]) .chat-log { max-height: min(24rem, max(9rem, 100svh - 45rem)); }
-}
-.chat-log li { animation: rise .35s var(--ease-out) both; }
-/* A question is marked the way the guide marks the pose in force. */
-.chat-question { padding-left: .7rem; border-left: 3px solid var(--plate); font: 600 1rem/1.45 var(--display); overflow-wrap: anywhere; }
-.chat-answer { margin-top: .35rem; padding-left: calc(.7rem + 3px); font-size: .95rem; line-height: 1.6; white-space: pre-line; overflow-wrap: anywhere; }
-.chat-answer[data-state="waiting"] { color: var(--muted); }
-.chat-answer[data-state="waiting"]::after { content: "..."; display: inline-block; overflow: hidden; width: 0; vertical-align: bottom; animation: dots 1.2s steps(4, jump-none) infinite; }
-.chat-answer[data-state="error"] { color: #ffd2ca; }
-.chat-source { margin-top: .2rem; padding-left: calc(.7rem + 3px); color: var(--muted); font-size: .8rem; line-height: 1.5; overflow-wrap: anywhere; }
-.guide-lead[data-state="blocked"] { color: #ffd2ca; }
-.chat-starters { list-style: none; display: grid; justify-items: start; gap: .45rem; margin: .9rem 0 0; padding: 0; }
-.chat-starters button { white-space: normal; text-align: left; }
-.chat-starters button:disabled { color: var(--muted); text-decoration: none; cursor: default; }
-.chat-form { display: flex; gap: .5rem; margin-top: 1rem; }
-.chat-form input { flex: 1; min-width: 0; min-height: 2.75rem; padding: .4rem .8rem; border: 1px solid var(--line); border-radius: var(--r); background: var(--deck); color: var(--cream); font: inherit; }
-.chat-form input::placeholder { color: var(--muted); }
-.chat-form input:focus-visible { outline: 2px solid var(--plate); outline-offset: 2px; border-color: transparent; }
-.chat-form input:disabled { opacity: .55; }
-.chat-form button:disabled { background: var(--deck-2); box-shadow: none; color: var(--muted); cursor: default; transform: none; }
-
 /* ---- Tips under the road ---- */
 .tips { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: .8rem 2rem; margin-top: 1rem; padding: 0 .2rem; color: var(--muted); font-size: .88rem; line-height: 1.6; }
 .tips strong { display: block; color: var(--cream); font: 600 .95rem/1.5 var(--display); }
@@ -416,7 +388,6 @@ h2 { font: 600 1.05rem/1.4 var(--display); }
 @keyframes letter-up { from { opacity: 0; transform: translateY(.3em); } }
 @keyframes rise { from { opacity: 0; transform: translateY(.7rem); } }
 @keyframes fade-in { from { opacity: 0; } }
-@keyframes dots { to { width: 1.1em; } }
 @keyframes ticket-in { from { opacity: 0; transform: translateY(-2.5rem) rotate(6deg); } }
 
 @media (prefers-reduced-motion: reduce) {

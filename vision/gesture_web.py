@@ -10,7 +10,6 @@ import cv2
 import numpy as np
 from aiohttp import WSMsgType, web
 
-from car_chat import add_chat_routes
 from gesture_preview import CONTROL_MODES, MODEL_PATH, VEHICLES, GestureTracker
 
 
@@ -23,7 +22,6 @@ PAGE_FILES = {
     "/world.js": "world.js",
     "/chase-view.js": "chase-view.js",
     "/hud.js": "hud.js",
-    "/chat.js": "chat.js",
     "/media/gojo.mp4": "media/gojo.mp4",
     **{f"/fonts/{font.name}": f"fonts/{font.name}"
        for pattern in ("*.woff2", "*.css") for font in (WEB_ROOT / "fonts").glob(pattern)},
@@ -80,7 +78,6 @@ def make_app(model_path, port, open_browser):
 
     app.add_routes([web.get(path, show_page) for path in PAGE_FILES])
     app.router.add_get("/frames", analyze)
-    add_chat_routes(app, origins)
     app.on_shutdown.append(close_connections)
     if open_browser:
         app.on_startup.append(launch_browser)
