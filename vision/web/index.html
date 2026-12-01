@@ -3,140 +3,236 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#101519">
+  <meta name="theme-color" content="#081721">
   <title>สนามจำลองตุ๊กตุ๊ก IoT</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect y='7' width='48' height='34' rx='6' fill='%23ffc533'/%3E%3Crect x='3.5' y='10.5' width='41' height='27' rx='3.5' fill='none' stroke='%230d171c' stroke-width='2.5'/%3E%3Cg fill='%230d171c'%3E%3Crect x='21' y='15' width='6' height='8' rx='2.5'/%3E%3Crect x='11' y='25' width='6' height='8' rx='2.5'/%3E%3Crect x='31' y='25' width='6' height='8' rx='2.5'/%3E%3C/g%3E%3C/svg%3E">
+  <link rel="preload" href="/fonts/chakra-petch-700-thai.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/anuphan-100-700-thai.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/fonts/fonts.css">
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
-  <main>
-    <header class="page-header">
-      <div>
+  <!-- Road signs for the hand-pose guide: blue mandatory discs and the Thai stop sign. -->
+  <svg class="sprite" aria-hidden="true" focusable="false">
+    <symbol id="sign-forward" viewBox="0 0 48 48"><circle class="sign-rim" cx="24" cy="24" r="23"/><circle class="sign-face" cx="24" cy="24" r="20.2"/><path class="sign-arrow" d="M24 35V14m-8 8 8-8 8 8"/></symbol>
+    <symbol id="sign-left" viewBox="0 0 48 48"><circle class="sign-rim" cx="24" cy="24" r="23"/><circle class="sign-face" cx="24" cy="24" r="20.2"/><path class="sign-arrow" d="M32 35v-8a6 6 0 0 0-6-6H15m6.5-7-7 7 7 7"/></symbol>
+    <symbol id="sign-right" viewBox="0 0 48 48"><circle class="sign-rim" cx="24" cy="24" r="23"/><circle class="sign-face" cx="24" cy="24" r="20.2"/><path class="sign-arrow" d="M16 35v-8a6 6 0 0 1 6-6h11m-6.5-7 7 7-7 7"/></symbol>
+    <symbol id="sign-reverse" viewBox="0 0 48 48"><circle class="sign-rim" cx="24" cy="24" r="23"/><circle class="sign-face" cx="24" cy="24" r="20.2"/><path class="sign-arrow" d="M24 13v21m-8-8 8 8 8-8"/></symbol>
+    <symbol id="sign-stop" viewBox="0 0 48 48"><path class="sign-rim" d="M14 1h20l13 13v20L34 47H14L1 34V14z"/><path class="sign-stop-face" d="M15.2 4h17.6L44 15.2v17.6L32.8 44H15.2L4 32.8V15.2z"/><text class="sign-text" x="24" y="29.2" text-anchor="middle">หยุด</text></symbol>
+  </svg>
+
+  <div class="page">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="โบก หน้าแรก">โบก</a>
+      <div class="brand-title">
         <h1 id="simulator-title">สนามจำลองตุ๊กตุ๊ก IoT</h1>
         <p>ขับผ่านแยกและอาคาร แล้วจอดให้คนข้ามทางม้าลาย</p>
       </div>
+      <nav class="page-tabs" aria-label="หน้า">
+        <a href="/" aria-current="page">สนามจำลอง</a>
+        <a href="/chat/">ถามข้อมูลรถ</a>
+      </nav>
       <div class="page-actions">
-        <label class="mode-selector" for="vehicle-type">
-          <span>ชนิดรถ</span>
-          <select id="vehicle-type" autocomplete="off">
-            <option value="tuktuk" selected>ตุ๊กตุ๊กสามล้อ</option>
-            <option value="car">รถเดิมสี่ล้อ</option>
-          </select>
-        </label>
-        <label class="mode-selector" for="control-mode">
-          <span>โหมดบังคับ</span>
-          <select id="control-mode" autocomplete="off">
-            <option value="gesture">ท่ามือเดิม</option>
-            <option value="wheel" selected>จับพวงมาลัย</option>
-          </select>
-        </label>
+        <fieldset class="segments" data-for="vehicle-type">
+          <legend class="sr-only">ชนิดรถ</legend>
+          <label><input type="radio" name="vehicle" value="tuktuk" autocomplete="off" checked><span>ตุ๊กตุ๊กสามล้อ</span></label>
+          <label><input type="radio" name="vehicle" value="car" autocomplete="off"><span>รถเดิมสี่ล้อ</span></label>
+        </fieldset>
+        <select id="vehicle-type" autocomplete="off" hidden>
+          <option value="tuktuk" selected>ตุ๊กตุ๊กสามล้อ</option>
+          <option value="car">รถเดิมสี่ล้อ</option>
+        </select>
+        <fieldset class="segments" data-for="control-mode">
+          <legend class="sr-only">โหมดบังคับ</legend>
+          <label><input type="radio" name="mode" value="wheel" autocomplete="off" checked><span>จับพวงมาลัย</span></label>
+          <label><input type="radio" name="mode" value="gesture" autocomplete="off"><span>ท่ามือเดิม</span></label>
+        </fieldset>
+        <select id="control-mode" autocomplete="off" hidden>
+          <option value="gesture">ท่ามือเดิม</option>
+          <option value="wheel" selected>จับพวงมาลัย</option>
+        </select>
         <button id="reset-course" type="button" class="secondary">เริ่มสนามใหม่</button>
         <button id="space-close" type="button" class="secondary" hidden>ปิดธีมอวกาศ</button>
-        <button id="camera-toggle" type="button">เปิดกล้อง</button>
       </div>
     </header>
 
-    <section class="panel simulator" aria-label="สนามจำลอง">
-      <div class="race-view" id="race-view">
-        <canvas id="space-sky" width="256" height="120" aria-hidden="true"></canvas>
-        <canvas id="race-canvas" aria-label="มุมมองตามหลังตุ๊กตุ๊กสามล้อบนถนนในเมือง"></canvas>
+    <main class="workspace">
+      <div class="main-column">
+      <div class="road-column">
+        <section class="race-view" id="race-view" data-phase="idle" aria-label="สนามจำลอง">
+          <div class="sky" id="sky" aria-hidden="true"></div>
+          <canvas id="space-sky" width="256" height="120" aria-hidden="true"></canvas>
+          <canvas id="race-canvas" aria-label="มุมมองตามหลังตุ๊กตุ๊กสามล้อบนถนนในเมือง"></canvas>
+          <canvas class="fx fx-speed" id="speed-lines" aria-hidden="true"></canvas>
+          <div class="fx fx-brake" aria-hidden="true"></div>
 
-        <div class="race-hud">
-          <div id="command" class="command" data-command="STOP" role="status">
-            <strong id="command-name">หยุด</strong>
-            <span id="command-code">STOP</span>
-          </div>
-          <div class="real-car" id="real-car" hidden aria-live="polite">
-            <span>รถจริง <b id="real-state">—</b> <em id="real-alert"></em></span>
-            <strong><output id="real-dist">—</output> <small>cm</small></strong>
-            <small id="real-drive">—</small>
-            <small>mode <b id="real-mode">—</b> · tilt <b id="real-tilt">—</b></small>
-          </div>
-          <div class="race-speed" id="sim-speed-box">
-            <span>ความเร็วรถ</span>
-            <strong><output id="sim-speed">0</output> <small>กม./ชม.</small></strong>
-          </div>
-        </div>
+          <div class="hud">
+            <div id="command" class="plate" data-command="STOP" role="status">
+              <strong id="command-name">หยุด</strong>
+              <span id="command-code">STOP</span>
+            </div>
 
-        <div class="race-alert" id="sim-alert" role="status" hidden></div>
-        <div class="clip-hold" id="clip-hold" hidden>
-          <label for="clip-progress">ค้างท่า Gojo เพื่อเปิดคลิป</label>
-          <progress id="clip-progress" value="0" max="2000"></progress>
-        </div>
+            <div class="race-alert" id="sim-alert" role="status" hidden></div>
 
-        <section class="mini-map" aria-label="แผนที่เมืองมุมสูง">
-          <div class="camera-bar"><strong>แผนที่</strong><span>↑ N</span></div>
-          <canvas id="mini-map" width="326" height="180" aria-label="ตำแหน่งรถ คนข้ามถนน และจุดหมาย"></canvas>
+            <div class="clip-hold" id="clip-hold" hidden>
+              <span class="hold-ring" aria-hidden="true"></span>
+              <label for="clip-progress">ค้างท่า Gojo เพื่อเปิดคลิป</label>
+              <progress id="clip-progress" value="0" max="2000"></progress>
+            </div>
+
+            <section class="mini-map" aria-label="แผนที่เมืองมุมสูง">
+              <canvas id="mini-map" width="326" height="180" aria-label="ตำแหน่งรถ คนข้ามถนน และจุดหมาย"></canvas>
+              <dl class="map-facts">
+                <div>
+                  <dt><svg class="goal-arrow" id="goal-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 19 20l-7-4-7 4z"/></svg>จุดหมาย</dt>
+                  <dd id="goal-distance">0 ม.</dd>
+                </div>
+                <div><dt>หัวรถ</dt><dd id="heading">เหนือ</dd></div>
+              </dl>
+            </section>
+
+            <!-- With --real-car the readings come from the ESP32 and take the place of the simulated gauge. -->
+            <div class="real-car" id="real-car" hidden aria-live="polite">
+              <p class="real-head">รถจริง <b id="real-state">—</b> <em id="real-alert"></em></p>
+              <p class="real-dist"><output id="real-dist">—</output> <span>ซม. ถึงสิ่งกีดขวาง</span></p>
+              <dl>
+                <div><dt>คำสั่ง</dt><dd id="real-drive">—</dd></div>
+                <div><dt>โหมด</dt><dd id="real-mode">—</dd></div>
+                <div><dt>เอียง</dt><dd id="real-tilt">—</dd></div>
+              </dl>
+            </div>
+
+            <div class="cluster" id="sim-speed-box">
+              <div class="steer" id="steer-dial" aria-hidden="true">
+                <svg viewBox="0 0 64 64">
+                  <circle cx="32" cy="32" r="25"/>
+                  <path d="M8 30h16m16 0h16M32 40v16"/>
+                  <circle class="steer-hub" cx="32" cy="32" r="8"/>
+                  <path class="steer-top" d="M32 4v7"/>
+                </svg>
+              </div>
+              <div class="race-speed">
+                <svg class="gauge" viewBox="0 0 200 150" aria-hidden="true">
+                  <path class="gauge-track" d="M32.45 139A78 78 0 1 1 167.55 139" pathLength="100"/>
+                  <path class="gauge-redline" d="M32.45 139A78 78 0 1 1 167.55 139" pathLength="100"/>
+                  <path class="gauge-fill" id="gauge-fill" d="M32.45 139A78 78 0 1 1 167.55 139" pathLength="100"/>
+                  <path class="gauge-ticks" d="M32.45 139A78 78 0 1 1 167.55 139" pathLength="100"/>
+                  <g class="gauge-marker" id="gauge-marker"><circle cx="22" cy="100" r="7.5"/></g>
+                </svg>
+                <strong><output id="sim-speed">0</output></strong>
+                <span>กม./ชม.</span>
+              </div>
+              <dl class="trip">
+                <div><dt>เวลา</dt><dd id="run-time">0:00.0</dd></div>
+                <div><dt>ขับมาแล้ว</dt><dd id="distance">0 ม.</dd></div>
+              </dl>
+            </div>
+          </div>
+
+          <section class="ignition" id="ignition" aria-labelledby="ignition-title">
+            <div class="ignition-body">
+              <p class="ignition-word" aria-hidden="true"><span>โ</span><span>บ</span><span>ก</span></p>
+              <h2 id="ignition-title">โบกมือแล้วไป</h2>
+              <p class="ignition-lead">ตุ๊กตุ๊กคันนี้ขับด้วยมือเปล่า ยกมือขึ้นหน้ากล้อง แล้วพาไปให้ถึงจุดหมาย</p>
+              <button type="button" id="ignition-camera">เปิดกล้อง</button>
+              <p class="ignition-keys">ไม่มีกล้องก็ขับได้ กด <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> หรือ <button type="button" id="ignition-keys" class="text-button">เข้าสนามเลย</button></p>
+            </div>
+          </section>
+
+          <section class="finish" id="finish" aria-labelledby="finish-title" hidden>
+            <canvas id="confetti" aria-hidden="true"></canvas>
+            <div class="ticket">
+              <p class="ticket-head"><span>โบก</span><span>เที่ยวที่ <b id="finish-run">1</b></span></p>
+              <h2 id="finish-title">ถึงจุดหมายแล้ว</h2>
+              <dl class="ticket-rows">
+                <div><dt>เวลา</dt><dd id="finish-time">0:00.0</dd></div>
+                <div><dt>ระยะทาง</dt><dd id="finish-distance">0 ม.</dd></div>
+                <div><dt>เร็วสุด</dt><dd id="finish-top">0 กม./ชม.</dd></div>
+              </dl>
+              <button type="button" id="finish-again">เริ่มสนามใหม่</button>
+            </div>
+          </section>
+
+          <section id="clip-overlay" class="clip-overlay" aria-label="คลิป Gojo" hidden>
+            <video id="gojo-clip" src="/media/gojo.mp4" playsinline preload="none" controls></video>
+            <button type="button" id="clip-close" class="secondary">ปิดคลิป</button>
+            <button type="button" id="clip-play" hidden>เล่นคลิป</button>
+          </section>
+          <div class="wipe" aria-hidden="true"></div>
         </section>
 
-        <section class="camera-inset" aria-label="ภาพจากกล้อง">
-          <div class="camera-bar">
-            <strong>กล้อง</strong>
+        <section class="outbox" aria-label="คำสั่งที่ส่งให้รถ">
+          <p class="packet"><span>ส่งให้รถทาง <code>car/cmd</code></span><output id="sim-command">{"mode":"stop","v":0.00,"steer":0.00}</output></p>
+          <dl class="wheels">
+            <div id="rear-wheel-telemetry">
+              <dt>ล้อหลัง</dt>
+              <dd class="rear-wheels">
+                <span><i>ซ้าย</i><b class="wheel-bar" id="left-bar"></b><strong id="left-wheel" data-direction="stop">หยุด</strong></span>
+                <span><i>ขวา</i><b class="wheel-bar" id="right-bar"></b><strong id="right-wheel" data-direction="stop">หยุด</strong></span>
+              </dd>
+            </div>
+            <div id="front-wheel-telemetry" hidden><dt>มุมล้อหน้า</dt><dd id="wheel-angle">0°</dd></div>
+          </dl>
+        </section>
+      </div>
+
+      <ul class="tips">
+        <li><strong>ไม่ใช้กล้องก็ขับได้</strong> กด <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> หรือปุ่มลูกศร ถ้าแตะขอบถนน รถจะไถลไปตามขอบ ไม่หยุดนิ่ง</li>
+        <li class="wheel-tip"><strong>คุมความเร็วด้วยระยะระหว่างมือ</strong> กางมือออกเพื่อเร่ง หุบมือเข้าเพื่อชะลอ วงเส้นประในภาพกล้องคือระยะตอนเริ่มจับ ซึ่งเป็นความเร็วปกติ</li>
+        <li class="wheel-tip"><strong>เปิดคลิป Gojo</strong> ชูนิ้วชี้กับนิ้วกลางชิดกันขึ้นด้วยมือเดียว พับนิ้วนางกับนิ้วก้อย แล้วค้าง 2 วินาที</li>
+      </ul>
+      </div>
+
+      <aside class="rail">
+        <section class="camera-panel" aria-labelledby="camera-heading">
+          <div class="rail-head">
+            <h2 id="camera-heading">กล้อง</h2>
             <span id="camera-state" class="camera-state" role="status">กล้องปิด</span>
+            <button id="camera-toggle" type="button">เปิดกล้อง</button>
           </div>
+          <p id="error" class="error" role="alert" hidden></p>
           <div class="view" id="camera-view">
             <video id="camera" autoplay muted playsinline aria-label="ภาพจากกล้องแบบกระจก"></video>
             <canvas id="hand-axis" aria-hidden="true"></canvas>
-            <div id="camera-empty" class="camera-empty">
-              <span class="camera-icon" aria-hidden="true"></span>
-              <p>เปิดกล้องเพื่อขับรถ</p>
-            </div>
+            <p id="camera-empty" class="camera-empty">เปิดกล้องแล้วยกมือขึ้นให้เห็นในภาพ ภาพจะกลับซ้ายขวาเหมือนส่องกระจก</p>
+          </div>
+          <dl class="reading">
+            <div class="reading-main"><dt>ท่าที่อ่านได้</dt><dd id="gesture-label">—</dd></div>
+            <div><dt>ทิศหรือด้านมือ</dt><dd id="gesture-direction">—</dd></div>
+            <div><dt id="hand-angle-label">มุมมือ</dt><dd id="hand-angle">—</dd></div>
+            <div><dt>ยืนยันคำสั่ง</dt><dd id="gesture-hold">—</dd></div>
+            <div><dt>ประมวลผล</dt><dd id="gesture-fps">—</dd></div>
+          </dl>
+        </section>
+
+        <section class="guide" aria-labelledby="guide-heading">
+          <h2 id="guide-heading">ท่ามือที่ใช้</h2>
+
+          <div id="gesture-instructions" hidden>
+            <p id="gesture-vehicle-tip" class="guide-lead">ชูสองนิ้วให้ตรงเพื่อขับทางตรง เอียงมือเพื่อหมุนตุ๊กตุ๊ก ยิ่งเอียงมาก รถยิ่งหมุนเร็ว</p>
+            <ul class="signs">
+              <li data-cmd="FORWARD"><svg class="sign" aria-hidden="true"><use href="#sign-forward"/></svg><p><strong>เดินหน้า</strong><span>ชูนิ้วชี้กับนิ้วกลางขึ้นด้านบน</span></p></li>
+              <li data-cmd="LEFT"><svg class="sign" aria-hidden="true"><use href="#sign-left"/></svg><p><strong data-turn="ซ้าย">หมุนซ้าย</strong><span>เอียงสองนิ้วไปทางซ้ายในภาพ</span></p></li>
+              <li data-cmd="RIGHT"><svg class="sign" aria-hidden="true"><use href="#sign-right"/></svg><p><strong data-turn="ขวา">หมุนขวา</strong><span>เอียงสองนิ้วไปทางขวาในภาพ</span></p></li>
+              <li data-cmd="REVERSE"><svg class="sign" aria-hidden="true"><use href="#sign-reverse"/></svg><p><strong>ถอยหลัง</strong><span id="gesture-reverse">แบมือให้ตรงแล้วหันหลังมือเข้ากล้อง</span></p></li>
+              <li data-cmd="STOP"><svg class="sign" aria-hidden="true"><use href="#sign-stop"/></svg><p><strong>หยุด</strong><span>กำมือหรือเอามือออกจากภาพ</span></p></li>
+            </ul>
+          </div>
+
+          <div id="wheel-instructions">
+            <p class="guide-lead">ยกมือสองข้างห่างกันเหมือนจับพวงมาลัยที่ตำแหน่ง 9 และ 3 นาฬิกา ให้กล้องเห็นมือทั้งสองข้าง</p>
+            <ul class="signs">
+              <li data-cmd="FORWARD"><svg class="sign" aria-hidden="true"><use href="#sign-forward"/></svg><p><strong>เดินหน้า</strong><span>ยกนิ้วโป้งทั้งสองข้าง ให้มืออยู่ระดับเดียวกัน</span></p></li>
+              <li data-cmd="LEFT"><svg class="sign" aria-hidden="true"><use href="#sign-left"/></svg><p><strong data-turn="ซ้าย">หมุนซ้าย</strong><span>ค้างท่ายกโป้ง แล้วลดมือซ้ายในภาพกระจก</span></p></li>
+              <li data-cmd="RIGHT"><svg class="sign" aria-hidden="true"><use href="#sign-right"/></svg><p><strong data-turn="ขวา">หมุนขวา</strong><span>ค้างท่ายกโป้ง แล้วลดมือขวาในภาพกระจก</span></p></li>
+              <li data-cmd="REVERSE"><svg class="sign" aria-hidden="true"><use href="#sign-reverse"/></svg><p><strong>ถอยหลัง</strong><span id="wheel-reverse">หันหลังมือทั้งสองเข้ากล้อง แล้ววางมือระดับเดียวกัน</span></p></li>
+              <li data-cmd="STOP"><svg class="sign" aria-hidden="true"><use href="#sign-stop"/></svg><p><strong>หยุด</strong><span>กำมือ เก็บนิ้วโป้ง หรือปล่อยมือข้างหนึ่ง</span></p></li>
+            </ul>
           </div>
         </section>
-
-        <dl class="course-progress">
-          <div><dt>ระยะที่ขับ</dt><dd id="distance">0 ม.</dd></div>
-          <div><dt>หัวรถ</dt><dd id="heading">เหนือ</dd></div>
-        </dl>
-        <section id="clip-overlay" class="clip-overlay" aria-label="คลิป Gojo" hidden>
-          <video id="gojo-clip" src="/media/gojo.mp4" playsinline preload="none" controls></video>
-          <button type="button" id="clip-close">ปิดคลิป</button>
-          <button type="button" id="clip-play" hidden>เล่นคลิป</button>
-        </section>
-      </div>
-      <p id="error" class="error" role="alert" hidden></p>
-      <dl class="camera-metrics">
-        <div><dt>ท่าที่อ่านได้</dt><dd id="gesture-label">—</dd></div>
-        <div><dt>ทิศหรือด้านมือ</dt><dd id="gesture-direction">—</dd></div>
-        <div><dt id="hand-angle-label">มุมมือ</dt><dd id="hand-angle">—</dd></div>
-        <div id="rear-wheel-telemetry">
-          <dt>ล้อหลัง</dt>
-          <dd class="rear-wheels">
-            <span>ซ้าย <strong id="left-wheel" data-direction="stop">หยุด</strong></span>
-            <span>ขวา <strong id="right-wheel" data-direction="stop">หยุด</strong></span>
-          </dd>
-        </div>
-        <div id="front-wheel-telemetry" hidden><dt>มุมล้อหน้า</dt><dd id="wheel-angle">0°</dd></div>
-        <div><dt>ยืนยันคำสั่ง</dt><dd id="gesture-hold">—</dd></div>
-        <div><dt>ประมวลผล</dt><dd id="gesture-fps">—</dd></div>
-        <div><dt>car/cmd จำลอง</dt><dd id="sim-command">stop · v 0.00 · steer 0.00</dd></div>
-      </dl>
-    </section>
-
-    <section class="panel guide" aria-labelledby="guide-heading">
-      <div class="panel-header"><h2 id="guide-heading">ท่ามือที่ใช้</h2></div>
-      <div id="gesture-instructions" hidden>
-        <p id="gesture-vehicle-tip" class="guide-tip">ชูสองนิ้วให้ตรงเพื่อขับทางตรง เอียงมือเพื่อหมุนตุ๊กตุ๊ก ยิ่งเอียงมาก รถยิ่งหมุนเร็ว</p>
-        <ul class="gesture-guide">
-          <li><span class="gesture-icon" aria-hidden="true">↑</span><strong>เดินหน้า</strong><span>ชูนิ้วชี้กับนิ้วกลางขึ้นด้านบน</span></li>
-          <li><span class="gesture-icon" aria-hidden="true">←</span><strong data-turn="ซ้าย">หมุนซ้าย</strong><span>เอียงสองนิ้วไปทางซ้ายในภาพ</span></li>
-          <li><span class="gesture-icon" aria-hidden="true">→</span><strong data-turn="ขวา">หมุนขวา</strong><span>เอียงสองนิ้วไปทางขวาในภาพ</span></li>
-          <li><span class="gesture-icon" aria-hidden="true">🤚</span><strong>ถอยหลัง</strong><span id="gesture-reverse">แบมือให้ตรงแล้วหันหลังมือเข้ากล้อง</span></li>
-          <li><span class="gesture-icon" aria-hidden="true">■</span><strong>หยุด</strong><span>กำมือหรือเอามือออกจากภาพ</span></li>
-        </ul>
-      </div>
-      <div id="wheel-instructions">
-        <p class="guide-tip">ยกมือสองข้างห่างกันเหมือนจับพวงมาลัยที่ตำแหน่ง 9 และ 3 นาฬิกา ให้กล้องเห็นมือทั้งสองข้าง</p>
-        <ul class="gesture-guide">
-          <li><span class="gesture-icon" aria-hidden="true">↑</span><strong>เดินหน้า</strong><span>ยกนิ้วโป้งทั้งสองข้าง ให้มืออยู่ระดับเดียวกัน</span></li>
-          <li><span class="gesture-icon" aria-hidden="true">←</span><strong data-turn="ซ้าย">หมุนซ้าย</strong><span>ค้างท่ายกโป้ง แล้วลดมือซ้ายในภาพกระจก</span></li>
-          <li><span class="gesture-icon" aria-hidden="true">→</span><strong data-turn="ขวา">หมุนขวา</strong><span>ค้างท่ายกโป้ง แล้วลดมือขวาในภาพกระจก</span></li>
-          <li><span class="gesture-icon" aria-hidden="true">🤚</span><strong>ถอยหลัง</strong><span id="wheel-reverse">หันหลังมือทั้งสองเข้ากล้อง แล้ววางมือระดับเดียวกัน</span></li>
-          <li><span class="gesture-icon" aria-hidden="true">■</span><strong>หยุด</strong><span>กำมือ เก็บนิ้วโป้ง หรือปล่อยมือข้างหนึ่ง</span></li>
-        </ul>
-        <p class="guide-tip">เปิดคลิป Gojo โดยชูนิ้วชี้กับนิ้วกลางชิดกันขึ้นด้วยมือเดียว พับนิ้วนางกับนิ้วก้อย แล้วค้าง 2 วินาที</p>
-      </div>
-    </section>
-  </main>
+      </aside>
+    </main>
+  </div>
 </body>
 </html>

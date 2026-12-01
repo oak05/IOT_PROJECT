@@ -1,8 +1,9 @@
 import { ChaseView } from "./chase-view.js";
+import {
+  HALF_LENGTH, HALF_WIDTH, MAP_HEIGHT, MAP_WIDTH, ROAD_HALF, buildings, clamp, crossings, goal, isRoad,
+  junctions, kerbStrips, nearestRoad, obstacles, roadRect, roads, settle, start, sweepGap, touchesCar, treeSpots,
+} from "./world.js";
 
-const MAP_WIDTH = 163;
-const MAP_HEIGHT = 90;
-const ROAD_HALF = 5.2;
 const FORWARD_SPEED_LIMIT = 18.5;
 const REVERSE_SPEED_LIMIT = 14;
 const REAR_AXLE_OFFSET = 1.10;
@@ -22,83 +23,44 @@ const vehicles = {
   }))],
 };
 const COMMAND_TIMEOUT = 300;
-const HALF_LENGTH = 1.8;
-const HALF_WIDTH = 1;
-const BRAKE_CLEARANCE = 0.35;
+// The physics always advances in slices no longer than this, whatever the screen refresh rate.
+const PHYSICS_STEP = 1 / 120;
+const DRIVE_GAIN = 11;
+const SLOW_GAIN = 16;
+const SPEED_EASE = 8;
+const SPIN_GAIN = 6.6;
+// A stop command brakes hard instead of freezing the car mid-frame.
+const STOP_BRAKE = 24;
+const STOP_SPIN_BRAKE = 14;
+// Automatic braking, like the distance sensor on the real car: slow down early enough to stop
+// short of whatever is ahead, braking no harder than ASSIST_BRAKE unless something appears suddenly.
+const ASSIST_BRAKE = 12;
+const EMERGENCY_BRAKE = 30;
+const SENSOR_RANGE = 12;
+const OBSTACLE_GAP = .6;
+const PEDESTRIAN_GAP = 1.4;
+const PEDESTRIAN_LANE = HALF_WIDTH + .35;
+const PEDESTRIAN_FORESIGHT = 1.6;
+const PEDESTRIAN_MARGIN = .15;
+const PEDESTRIAN_PATIENCE = 2;
+// Heading straight for a kerb, the car slows so it only nudges it. A glancing approach is left
+// alone up to KERB_GLANCE_SPEED, because the car just slides along the kerb.
+const KERB_TOUCH_SPEED = 1.5;
+const KERB_GLANCE_SPEED = 7;
+const KERB_RANGE = 5.5;
+const KERB_STEP = .25;
+// Speed lost per second while pushing squarely into something, and while scraping along it.
+const WALL_DRAG = 8;
+const SCRAPE_DRAG = 1;
+// How sharply a car sliding along a surface is turned away from it, in radians per metre driven.
+const DEFLECT_CURVE = .45;
+const DEFLECT_LIMIT = 3.2;
+// A four-wheeled car pressed against something still swings its nose the way the wheels point.
+const PRESSED_SWING = .9;
 const CROSSING_HALF = ROAD_HALF + 1.12;
 const MAX_PEDESTRIANS = 5;
 const PEDESTRIAN_SIZE = 0.58;
-const footprint = [
-  [HALF_LENGTH, HALF_WIDTH], [HALF_LENGTH, -HALF_WIDTH],
-  [-HALF_LENGTH, HALF_WIDTH], [-HALF_LENGTH, -HALF_WIDTH],
-  [HALF_LENGTH, 0], [-HALF_LENGTH, 0], [0, HALF_WIDTH], [0, -HALF_WIDTH],
-];
 
-const start = { x: 56, y: 63 };
-const goal = { x: 144, y: 13 };
-const horizontalRoads = [[13, 20, 144], [35, 20, 144], [53, 56, 144], [78, 20, 144]];
-const verticalRoads = [20, 56, 90, 120, 144];
-const roads = [
-  ...horizontalRoads.map(([y, x1, x2]) => ({ x1, y1: y, x2, y2: y })),
-  ...verticalRoads.map((x) => ({ x1: x, y1: 13, x2: x, y2: 78 })),
-];
-const junctions = horizontalRoads.flatMap(([y, left, right]) => verticalRoads
-  .filter((x) => x >= left && x <= right)
-  .map((x) => [x, y,
-    (y > 13 ? "N" : "") + (y < 78 ? "S" : "") + (x > left ? "W" : "") + (x < right ? "E" : "")]));
-const crossings = [
-  { x: 56, y: 46, axis: "x" }, { x: 56, y: 69, axis: "x" },
-  { x: 20, y: 58, axis: "x" }, { x: 34, y: 13, axis: "y" },
-  { x: 75, y: 35, axis: "y" }, { x: 103, y: 53, axis: "y" },
-  { x: 120, y: 44, axis: "x" }, { x: 132, y: 13, axis: "y" },
-  { x: 144, y: 64, axis: "x" }, { x: 73, y: 78, axis: "y" },
-];
-const obstacles = [
-  { x: 56, y: 24.5, w: 4.0, h: 1.2, kind: "barrier" },
-  { x: 36, y: 36.7, w: 4.0, h: 1.5, kind: "barrier" },
-  { x: 32, y: 36.7, w: 0.85, h: 0.85, kind: "cone" },
-  { x: 68, y: 51, w: 1.85, h: 1.4, kind: "crate" },
-  { x: 83, y: 37, w: 4.4, h: 2.2, kind: "van" },
-  { x: 92, y: 23, w: 2.2, h: 4.1, kind: "van" },
-  { x: 108, y: 54.8, w: 3.3, h: 1.3, kind: "barrier" },
-  { x: 118.1, y: 65, w: 1.3, h: 1.5, kind: "crate" },
-  { x: 133, y: 76.2, w: 4.0, h: 1.9, kind: "van" },
-];
-
-const buildings = [
-  [7, 9, 5.8, 11.6, "brick", 1.2],
-  [8.6, 24, 4.2, 10, "blue", 1.8],
-  [27, 20, 11.4, 7.3, "cream", 1.2],
-  [41.1, 20.6, 7.2, 7.6, "brick", 1.8],
-  [64.2, 20, 10.5, 8.1, "blue", 1.9],
-  [77, 20.6, 5.1, 7.2, "cream", 1.25],
-  [26.8, 42.5, 11.9, 8.5, "green", 1.6],
-  [40.9, 43, 7.9, 13.8, "brick", 1.7],
-  [64, 42.3, 6.1, 3.9, "cream", 1.2],
-  [73, 42.3, 9.5, 3.7, "blue", 1.4],
-  [67.2, 60.7, 11.4, 4.6, "brick", 1.7],
-  [80, 61.4, 3.5, 4.3, "green", 1.5],
-  [98, 21, 6.2, 7.7, "cream", 1.8],
-  [98.6, 41, 6, 5.1, "blue", 1.2],
-  [107.5, 20, 5.2, 6.2, "blue", 2],
-  [107.6, 41.1, 5.7, 4.8, "brick", 1.4],
-  [98.2, 62, 11.6, 8.4, "green", 1.2],
-  [127.1, 20.9, 9.1, 7.3, "brick", 2.35],
-  [127, 42, 9.0, 4.2, "cream", 1.7],
-  [127.6, 61.6, 8.7, 9.2, "blue", 1.8],
-  [151.7, 20.8, 7.4, 9, "green", 1.4],
-  [151.9, 38, 7.1, 10.1, "cream", 1.7],
-  [151.1, 58, 7.6, 13, "brick", 2],
-  [30.7, 61.3, 8.4, 6.3, "cream", 1.2],
-  [43.1, 63.3, 5.4, 8.1, "green", 1.7],
-];
-const treeSpots = [
-  [4, 16], [9, 21], [30, 30], [46, 18.9], [48, 29.5], [67, 29.5],
-  [81, 18.4], [84.7, 28.8], [12, 44], [16, 43], [24, 47], [47, 59.5],
-  [38, 57], [41, 61.5], [80, 58.8], [97.5, 59.6], [107, 28.5], [111.5, 62],
-  [133, 29.3], [136.9, 41.3], [112.9, 71], [136.7, 59.6], [156.7, 15.3],
-  [156.3, 54.4], [151.3, 73], [24, 85.7], [52, 85.7], [107.1, 86], [141.2, 86],
-];
 const roofColors = {
   brick: ["#b07061", "#da9c78", "#794f4d", "#8d5a54"],
   blue: ["#66888d", "#9abbb4", "#3b5964", "#4b646e"],
@@ -132,24 +94,10 @@ const carPixels = [
 ];
 const carPalette = { ...tukTukPalette, M: "#6be8cb", G: "#286070", T: "#97f4d7", B: "#419e94", D: "#558983" };
 
-function clamp(value, min, max) {
-  return Math.max(min, Math.min(max, value));
-}
-
 function box(context, color, x, y, width, height) {
   context.fillStyle = color;
   context.fillRect(x, y, width, height);
 }
-
-function roadRect(road, margin) {
-  return {
-    x: road.x1 - margin, y: road.y1 - margin,
-    w: road.x2 - road.x1 + margin * 2, h: road.y2 - road.y1 + margin * 2,
-  };
-}
-
-const drivable = roads.map((road) => roadRect(road, ROAD_HALF));
-const isRoad = (x, y) => drivable.some((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h);
 
 function drawRoads(context) {
   for (const [size, color] of [[ROAD_HALF + 1.05, "#65766f"], [ROAD_HALF + .38, "#b5ad90"], [ROAD_HALF, "#34434c"]]) {
@@ -271,35 +219,25 @@ function makeMap(detailed = true) {
   return canvas;
 }
 
-function intersectsCar(object, x, y, fx, fy, margin = 0, direction = 0) {
-  const sx = -fy;
-  const sy = fx;
-  const extra = margin / 2;
-  const length = HALF_LENGTH + extra;
-  const dx = object.x - (x + fx * extra * direction);
-  const dy = object.y - (y + fy * extra * direction);
-  const w = object.w / 2;
-  const h = object.h / 2;
-  return Math.abs(dx) < w + length * Math.abs(fx) + HALF_WIDTH * Math.abs(sx)
-    && Math.abs(dy) < h + length * Math.abs(fy) + HALF_WIDTH * Math.abs(sy)
-    && Math.abs(dx * fx + dy * fy) < length + w * Math.abs(fx) + h * Math.abs(fy)
-    && Math.abs(dx * sx + dy * sy) < HALF_WIDTH + w * Math.abs(sx) + h * Math.abs(sy);
+// Move toward a target at up to `rate` per second, easing off over the last stretch.
+function approach(value, target, rate, ease, step) {
+  const gap = target - value;
+  const reach = Math.max(Math.min(rate, Math.abs(gap) * ease), rate * .05) * step;
+  return Math.abs(gap) <= reach ? target : value + Math.sign(gap) * reach;
 }
 
-function checkPosition(x, y, heading, direction, pedestrians, pedestrianClearance) {
-  const fx = Math.sin(heading);
-  const fy = -Math.cos(heading);
-  const sx = -fy;
-  const sy = fx;
-  if (!footprint.every(([f, s]) => isRoad(x + f * fx + s * sx, y + f * fy + s * sy))) {
-    return "curb";
-  }
+function pedestrianHeading({ axis }, direction) {
+  return axis === "x" ? direction * Math.PI / 2 : direction > 0 ? Math.PI : 0;
+}
 
-  if (pedestrians.some((person) => intersectsCar(person, x, y, fx, fy, pedestrianClearance, direction))) {
-    return "pedestrian";
-  }
-  return obstacles.some((obstacle) => intersectsCar(obstacle, x, y, fx, fy, BRAKE_CLEARANCE, direction))
-    ? "braking" : "";
+// The strip of crossing a walker will cover in the next moment, so the car yields before they step out.
+function walkingSpace(person) {
+  const reach = person.direction * person.speed * PEDESTRIAN_FORESIGHT / 2;
+  const alongX = person.crossing.axis === "x";
+  return {
+    x: person.x + (alongX ? reach : 0), y: person.y + (alongX ? 0 : reach),
+    w: person.w + (alongX ? Math.abs(reach) * 2 : 0), h: person.h + (alongX ? 0 : Math.abs(reach) * 2),
+  };
 }
 
 function pedestrianPosition(crossing, offset) {
@@ -334,6 +272,7 @@ export class DrivingSimulator {
     this.mapVehicles = { tuktuk: vehicleSprite(tukTukPixels, tukTukPalette), car: vehicleSprite(carPixels, carPalette) };
     this.chase = new ChaseView(canvas, makeMap(false), {
       width: MAP_WIDTH, height: MAP_HEIGHT, buildings, obstacles, roofColors, treeSpots, goal, vehicles,
+      kerbs: kerbStrips,
     });
     if (!this.chase.gl) {
       this.context = canvas.getContext("2d", { alpha: false });
@@ -364,8 +303,13 @@ export class DrivingSimulator {
     this.speed = 0;
     this.spin = 0;
     this.wheelAngle = 0;
+    this.yawRate = 0;
+    this.groundSpeed = 0;
+    this.pressed = 0;
+    this.touching = false;
+    this.impact = 0;
     this.input = { speed: 0, steer: 0, time: 0 };
-    this.pedestrianBrake = null;
+    Object.assign(this, { shownSpeed: 0, viewSpeed: 0, surge: 0, pitch: 0, lean: 0, shake: 0, brakeLight: false });
     if (this.state !== "finished") this.state = "";
     this.dirty = true;
   }
@@ -374,14 +318,19 @@ export class DrivingSimulator {
     this.input = { speed, steer, time: performance.now() };
   }
 
-  // What the ESP32 would report: clear distance ahead (front ultrasonic) and the brake state.
+  // What the ESP32 would report: clear distance straight ahead (front ultrasonic, 4 m range) before the
+  // car reaches an obstacle, a pedestrian or the end of the road, and the brake state.
   sensorReading() {
-    const fx = Math.sin(this.heading);
-    const fy = -Math.cos(this.heading);
-    let dist = 0;
-    while (dist < 4 && !checkPosition(this.x + fx * dist, this.y + fy * dist, this.heading, 1,
-      this.pedestrians, 0)) dist += .05;
-    return { dist_cm: Math.round(Math.min(dist, 4) * 100), state: this.state };
+    const dirX = Math.sin(this.heading);
+    const dirY = -Math.cos(this.heading);
+    let clear = 4;
+    for (const obstacle of obstacles) clear = Math.min(clear, sweepGap(obstacle, this.x, this.y, dirX, dirY));
+    for (const person of this.pedestrians) {
+      clear = Math.min(clear, sweepGap(walkingSpace(person), this.x, this.y, dirX, dirY));
+    }
+    let road = 0;
+    while (road < clear && isRoad(this.x + dirX * (HALF_LENGTH + road), this.y + dirY * (HALF_LENGTH + road))) road += .05;
+    return { dist_cm: Math.round(Math.min(clear, road) * 100), state: this.state };
   }
 
   setSpaceTheme(active) {
@@ -398,75 +347,167 @@ export class DrivingSimulator {
     this.dirty = true;
   }
 
-  advance(now, step) {
-    if (this.state === "finished") return;
-    this.state = "";
-    const { speed, steer, time } = this.input;
-    const expired = now - time > COMMAND_TIMEOUT;
-    const frontSteering = this.vehicleType === "car";
-    const steering = clamp(steer, -1, 1);
-    if (frontSteering) {
-      const targetAngle = speed && !expired ? steering * MAX_WHEEL_ANGLE : 0;
-      const wheelStep = WHEEL_TURN_RATE * step;
-      this.wheelAngle += clamp(targetAngle - this.wheelAngle, -wheelStep, wheelStep);
+  // Fastest the car may travel in `travel` direction (1 forward, -1 reverse) given what lies ahead,
+  // and which automatic brake set that limit.
+  lookAhead(travel) {
+    const dirX = Math.sin(this.heading) * travel;
+    const dirY = -Math.cos(this.heading) * travel;
+    let cap = Infinity;
+    let reason = "";
+    const brakeFor = (gap, margin, why) => {
+      const allowed = Math.sqrt(2 * ASSIST_BRAKE * Math.max(0, gap - margin));
+      if (allowed < cap) {
+        cap = allowed;
+        reason = why;
+      }
+    };
+    for (const obstacle of obstacles) {
+      if (Math.abs(obstacle.x - this.x) > SENSOR_RANGE || Math.abs(obstacle.y - this.y) > SENSOR_RANGE) continue;
+      brakeFor(sweepGap(obstacle, this.x, this.y, dirX, dirY), OBSTACLE_GAP, "braking");
     }
-    if (expired || (!speed && (frontSteering || !steer))) {
-      this.speed = 0;
-      this.spin = 0;
-      if (expired && (speed || steer)) this.state = "timeout";
+    for (const person of this.pedestrians) {
+      // Only people beyond the bumper count. Someone beside the car is left to walk on.
+      if ((person.x - this.x) * dirX + (person.y - this.y) * dirY <= HALF_LENGTH) continue;
+      brakeFor(sweepGap(walkingSpace(person), this.x, this.y, dirX, dirY, PEDESTRIAN_LANE), PEDESTRIAN_GAP, "pedestrian");
+    }
+
+    // Follow the curve the car is on and find where its leading edge would leave the road.
+    const pace = Math.abs(this.speed);
+    const curve = pace > .8 ? clamp(this.yawRate / pace, -.6, .6) : 0;
+    let heading = this.heading;
+    let x = this.x;
+    let y = this.y;
+    for (let gap = 0; gap <= KERB_RANGE; gap += KERB_STEP) {
+      const fx = Math.sin(heading) * travel;
+      const fy = -Math.cos(heading) * travel;
+      for (const side of [-1, 0, 1]) {
+        const px = x + fx * (HALF_LENGTH - .05) - fy * side * (HALF_WIDTH - .12);
+        const py = y + fy * (HALF_LENGTH - .05) + fx * side * (HALF_WIDTH - .12);
+        if (isRoad(px, py)) continue;
+        const beyondX = px + fx * .3;
+        const beyondY = py + fy * .3;
+        const [roadX, roadY, depth] = nearestRoad(beyondX, beyondY);
+        // 1 when driving straight at the kerb, near 0 when running alongside it.
+        const facing = depth ? -(fx * (roadX - beyondX) + fy * (roadY - beyondY)) / depth : 0;
+        const square = clamp((facing - .7) / .25, 0, 1);
+        const touch = KERB_GLANCE_SPEED + (KERB_TOUCH_SPEED - KERB_GLANCE_SPEED) * square * square * (3 - 2 * square);
+        const allowed = Math.sqrt(touch ** 2 + 2 * ASSIST_BRAKE * gap);
+        return allowed < cap ? { cap: allowed, reason: "" } : { cap, reason };
+      }
+      heading += curve * KERB_STEP;
+      x += fx * KERB_STEP;
+      y += fy * KERB_STEP;
+    }
+    return { cap, reason };
+  }
+
+  advance(now, step) {
+    if (!(step > 0)) return;
+    const finished = this.state === "finished";
+    const { speed: throttle, steer, time } = this.input;
+    const expired = now - time > COMMAND_TIMEOUT;
+    const live = !finished && !expired;
+    const frontSteering = this.vehicleType === "car";
+    const steering = live ? clamp(steer, -1, 1) : 0;
+    const drive = live ? throttle : 0;
+    let state = expired && !finished && (throttle || steer) ? "timeout" : "";
+    if (frontSteering) {
+      this.wheelAngle = approach(this.wheelAngle, drive ? steering * MAX_WHEEL_ANGLE : 0, WHEEL_TURN_RATE, 12, step);
+    }
+
+    const speedLimit = drive > 0 ? FORWARD_SPEED_LIMIT : REVERSE_SPEED_LIMIT;
+    const target = drive * speedLimit * (frontSteering ? 1 - .52 * Math.abs(steering) : 1);
+    const stopping = !drive && (frontSteering || !steering);
+    const travel = Math.abs(this.speed) > .3 ? Math.sign(this.speed) : Math.sign(target) || Math.sign(this.speed);
+    const { cap, reason } = travel ? this.lookAhead(travel) : { cap: Infinity, reason: "" };
+    let wanted = target;
+    if (wanted * travel > 0 && Math.abs(wanted) > cap) {
+      wanted = travel * cap;
+      if (Math.abs(target) - cap > .5) state ||= reason;
+    }
+    if (stopping) {
+      this.speed = approach(this.speed, 0, STOP_BRAKE, 1e3, step);
+    } else {
+      const slowing = Math.abs(wanted) < Math.abs(this.speed) || wanted * this.speed < 0;
+      this.speed = approach(this.speed, wanted, slowing ? SLOW_GAIN : DRIVE_GAIN, SPEED_EASE, step);
+    }
+    if (this.speed * travel > cap) {
+      this.speed = travel * Math.max(cap, Math.abs(this.speed) - EMERGENCY_BRAKE * step);
+    }
+    if (!frontSteering) {
+      // Two driven wheels: their mean is the forward speed and their difference the turn,
+      // so the tuk-tuk follows a curve whenever a command carries both.
+      this.spin = approach(this.spin, steering * PIVOT_WHEEL_SPEED, stopping ? STOP_SPIN_BRAKE : SPIN_GAIN, 14, step);
+    }
+    if (!this.speed && !this.spin) {
+      Object.assign(this, { yawRate: 0, groundSpeed: 0, pressed: 0, touching: false });
+      this.state = finished ? "finished" : state;
       return;
     }
-    const speedLimit = speed > 0 ? FORWARD_SPEED_LIMIT : REVERSE_SPEED_LIMIT;
-    const spinStep = 6.6 * step;
-    if (frontSteering) {
-      const target = speed * speedLimit * (1 - .52 * Math.abs(steering));
-      const acceleration = (Math.abs(target) < Math.abs(this.speed) ? 16 : 11) * step;
-      if (Math.sign(this.speed) !== Math.sign(target)) this.speed = 0;
-      this.speed += clamp(target - this.speed, -acceleration, acceleration);
-    } else if (steer) {
-      const brake = 16 * step;
-      this.speed += clamp(-this.speed, -brake, brake);
-      const targetSpin = this.speed === 0 ? steering * PIVOT_WHEEL_SPEED : 0;
-      this.spin += clamp(targetSpin - this.spin, -spinStep, spinStep);
-    } else {
-      this.spin += clamp(-this.spin, -spinStep, spinStep);
-      const target = this.spin === 0 ? speed * speedLimit : 0;
-      const acceleration = 11 * step;
-      this.speed += clamp(target - this.speed, -acceleration, acceleration);
-    }
-    if (!this.speed && !this.spin) return;
 
     const yawRate = frontSteering ? this.speed * Math.tan(this.wheelAngle) / WHEELBASE : 2 * this.spin / REAR_TRACK;
-    const travel = this.speed * step;
+    const travelled = this.speed * step;
     const turn = yawRate * step;
     const motionHeading = this.heading + turn / 2;
     const heading = this.heading + turn;
     // Integrate at the rear axle, then move the collision box with the vehicle center.
-    const x = this.x + Math.sin(motionHeading) * travel
+    const x = this.x + Math.sin(motionHeading) * travelled
       + (Math.sin(heading) - Math.sin(this.heading)) * REAR_AXLE_OFFSET;
-    const y = this.y - Math.cos(motionHeading) * travel
+    const y = this.y - Math.cos(motionHeading) * travelled
       - (Math.cos(heading) - Math.cos(this.heading)) * REAR_AXLE_OFFSET;
-    const direction = Math.sign(this.speed);
-    const waiting = this.pedestrianBrake?.direction === direction;
-    const clearance = waiting ? this.pedestrianBrake.clearance
-      : direction ? .7 + Math.abs(this.speed) * .32 : .25;
-    const blocked = checkPosition(x, y, heading, direction, this.pedestrians, clearance);
-    if (blocked === "pedestrian" && !waiting) {
-      this.pedestrianBrake = { direction, clearance: clearance + Math.abs(travel) };
-    } else if (blocked !== "pedestrian") {
-      this.pedestrianBrake = null;
+
+    // Nothing stops the car dead: an overlap pushes it back out, and a car that clips something at an
+    // angle is turned away from it, so it slides along kerbs and can always turn or reverse away.
+    const solids = [...obstacles, ...this.pedestrians];
+    // Squeezed into a gap, the whole move may not fit. Then drive without turning, or turn without driving.
+    const straight = [this.x + Math.sin(this.heading) * travelled, this.y - Math.cos(this.heading) * travelled, this.heading];
+    const onTheSpot = [this.x + (Math.sin(heading) - Math.sin(this.heading)) * REAR_AXLE_OFFSET,
+      this.y - (Math.cos(heading) - Math.cos(this.heading)) * REAR_AXLE_OFFSET, heading];
+    let free;
+    let pose;
+    for (const [tryX, tryY, tryHeading] of [[x, y, heading], ...(travelled && turn ? [straight, onTheSpot] : [])]) {
+      free = settle(tryX, tryY, tryHeading, solids);
+      pose = { x: free.x, y: free.y, heading: tryHeading };
+      if (!free.wedged) break;
     }
-    if (blocked) {
+    if (free.wedged) {
+      // No room at all, such as turning on the spot in a gap narrower than the car is long.
+      Object.assign(pose, { x: this.x, y: this.y, heading: this.heading });
       this.speed = 0;
       this.spin = 0;
-      this.state = blocked;
-      return;
+      state ||= free.kind;
+    } else if (free.kind && this.speed) {
+      const direction = Math.sign(this.speed);
+      const fx = Math.sin(pose.heading);
+      const fy = -Math.cos(pose.heading);
+      const undone = -(free.pushX * fx + free.pushY * fy) * direction;
+      const share = clamp(undone / Math.abs(travelled), 0, 1);
+      if (!this.touching) this.impact = Math.max(this.impact, Math.abs(this.speed) * Math.sqrt(share));
+      if (undone > 0 && free.kind !== "pedestrian") {
+        // Positive when the surface is to the car's left, so the nose swings right, and the other way round.
+        const sideOn = -fy * free.nx + fx * free.ny;
+        const before = pose.heading;
+        pose.heading += direction * sideOn * Math.min(DEFLECT_LIMIT, DEFLECT_CURVE * Math.abs(this.speed)) * step;
+        if (frontSteering) pose.heading += direction * this.wheelAngle / MAX_WHEEL_ANGLE * PRESSED_SWING * share * step;
+        const turned = settle(pose.x, pose.y, pose.heading, solids);
+        if (turned.wedged) pose.heading = before;
+        else Object.assign(pose, { x: turned.x, y: turned.y });
+      }
+      this.speed *= Math.exp(-(WALL_DRAG * share + SCRAPE_DRAG) * step);
+      this.pressed = share > .25 ? this.pressed + step : 0;
+      if (this.pressed > .3) state ||= free.kind;
+    } else {
+      this.pressed = 0;
     }
+    this.touching = Boolean(free.kind);
 
-    this.x = x;
-    this.y = y;
-    this.heading = heading;
-    this.distance += Math.abs(travel);
+    const covered = Math.hypot(pose.x - this.x, pose.y - this.y);
+    this.groundSpeed = covered / step;
+    this.yawRate = yawRate;
+    this.x = pose.x;
+    this.y = pose.y;
+    this.heading = pose.heading;
+    this.distance += covered;
     const rearDifference = yawRate * REAR_TRACK / 2;
     vehicles[this.vehicleType].forEach(({ radius, steers }, index) => {
       const wheelSpeed = index === 0 ? this.speed + rearDifference : index === 1 ? this.speed - rearDifference
@@ -474,11 +515,8 @@ export class DrivingSimulator {
       this.wheelRotations[index] = (this.wheelRotations[index] - wheelSpeed * step / radius)
         % (2 * Math.PI);
     });
-    if (Math.hypot(goal.x - x, goal.y - y) < 2.15) {
-      this.speed = 0;
-      this.spin = 0;
-      this.state = "finished";
-    }
+    // Reaching the goal lets go of the controls; the car then brakes to a halt by itself.
+    this.state = finished || Math.hypot(goal.x - this.x, goal.y - this.y) < 2.15 ? "finished" : state;
   }
 
   addPedestrian() {
@@ -494,9 +532,9 @@ export class DrivingSimulator {
     const crossing = candidates[Math.floor(Math.random() * candidates.length)];
     const direction = Math.random() < .5 ? -1 : 1;
     const offset = -direction * CROSSING_HALF;
-    const heading = crossing.axis === "x" ? direction * Math.PI / 2 : direction > 0 ? Math.PI : 0;
     this.pedestrians.push({
-      ...pedestrianPosition(crossing, offset), crossing, direction, offset, heading,
+      ...pedestrianPosition(crossing, offset), crossing, direction, offset, solid: "pedestrian",
+      heading: pedestrianHeading(crossing, direction), waited: 0,
       speed: 1.30 + Math.random() * .64, outfit: Math.floor(Math.random() * 3), walked: 0,
     });
     return true;
@@ -505,16 +543,26 @@ export class DrivingSimulator {
   advancePedestrians(step) {
     if (this.spaceTheme) return false;
     let changed = false;
-    const fx = Math.sin(this.heading);
-    const fy = -Math.cos(this.heading);
     for (const person of this.pedestrians) {
       const offset = clamp(person.offset + person.direction * person.speed * step, -CROSSING_HALF, CROSSING_HALF);
+      if (offset === person.offset) continue;
       const position = pedestrianPosition(person.crossing, offset);
-      if (offset !== person.offset && !intersectsCar(position, this.x, this.y, fx, fy)) {
-        person.walked += Math.abs(offset - person.offset);
-        Object.assign(person, position, { offset });
-        changed = true;
+      const closer = Math.hypot(position.x - this.x, position.y - this.y) < Math.hypot(person.x - this.x, person.y - this.y);
+      if (closer && touchesCar(position, this.x, this.y, this.heading, PEDESTRIAN_MARGIN)) {
+        // The car is in the way. After a short wait the walker gives up and turns back.
+        person.waited += step;
+        if (person.waited > PEDESTRIAN_PATIENCE) {
+          person.direction = -person.direction;
+          person.heading = pedestrianHeading(person.crossing, person.direction);
+          person.waited = 0;
+          changed = true;
+        }
+        continue;
       }
+      person.waited = 0;
+      person.walked += Math.abs(offset - person.offset);
+      Object.assign(person, position, { offset });
+      changed = true;
     }
     this.pedestrians = this.pedestrians.filter((person) => person.offset * person.direction < CROSSING_HALF);
     this.crossingDelay -= step;
@@ -525,22 +573,49 @@ export class DrivingSimulator {
     return changed;
   }
 
-  animate(now) {
-    const step = clamp((now - this.previousTime) / 1000, 0, 0.05);
-    this.previousTime = now;
-    const before = [this.x, this.y, this.heading, this.state, this.cameraHeading, this.wheelAngle];
-    const pedestriansMoved = this.advancePedestrians(step);
-    this.advance(now, step);
+  // Body movement and camera effects that follow from the physics: nose dip under braking,
+  // lean in corners, a jolt on impact.
+  settleView(elapsed) {
+    const blend = (rate) => 1 - Math.exp(-elapsed * rate);
+    const acceleration = clamp((this.speed - this.viewSpeed) / elapsed, -30, 30);
+    this.viewSpeed = this.speed;
+    this.surge += (acceleration - this.surge) * blend(10);
+    this.pitch += (clamp(this.surge * .003, -.05, .035) - this.pitch) * blend(9);
+    this.lean += (clamp(this.speed * this.yawRate * .0075, -.07, .07) - this.lean) * blend(7);
+    this.shownSpeed += (this.groundSpeed - this.shownSpeed) * blend(12);
+    this.shake = Math.max(this.shake * Math.exp(-elapsed * 6), Math.min(1, this.impact / 7));
+    this.impact = 0;
+    for (const value of ["pitch", "lean", "shake", "surge", "shownSpeed"]) {
+      if (Math.abs(this[value]) < .002) this[value] = 0;
+    }
+    const slowing = this.surge * Math.sign(this.speed) < -3;
+    this.brakeLight = slowing || ["braking", "pedestrian", "curb", "bump"].includes(this.state);
     const offset = this.heading - this.cameraHeading;
-    this.cameraHeading += Math.abs(offset) < .001 ? offset : offset * (1 - Math.exp(-step * 6.5));
-    if (this.dirty || pedestriansMoved || before[0] !== this.x || before[1] !== this.y
-      || before[2] !== this.heading || before[3] !== this.state || before[4] !== this.cameraHeading
-      || before[5] !== this.wheelAngle) {
-      this.draw();
+    this.cameraHeading += Math.abs(offset) < .001 ? offset : offset * blend(6.5);
+  }
+
+  animate(now) {
+    const elapsed = clamp((now - this.previousTime) / 1000, 0, 0.1);
+    this.previousTime = now;
+    let pedestriansMoved = false;
+    if (elapsed > 0) {
+      const steps = Math.ceil(elapsed / PHYSICS_STEP);
+      const step = elapsed / steps;
+      for (let index = 1; index <= steps; index++) {
+        pedestriansMoved = this.advancePedestrians(step) || pedestriansMoved;
+        this.advance(now - (steps - index) * step * 1000, step);
+      }
+      this.settleView(elapsed);
+    }
+    const view = [this.x, this.y, this.heading, this.cameraHeading, this.wheelAngle, this.state,
+      this.pitch, this.lean, this.shake, this.shownSpeed, this.brakeLight].join(":");
+    if (this.dirty || pedestriansMoved || view !== this.view) {
+      this.view = view;
+      this.draw(now);
       this.dirty = false;
     }
 
-    const speed = Math.round(Math.abs(this.speed) * 3.6);
+    const speed = Math.round(this.shownSpeed * 3.6);
     const distance = Math.floor(this.distance);
     const compass = ((Math.round(this.heading / (Math.PI / 2)) % 4) + 4) % 4;
     const heading = ["เหนือ", "ตะวันออก", "ใต้", "ตะวันตก"][compass];
@@ -555,13 +630,14 @@ export class DrivingSimulator {
     requestAnimationFrame((next) => this.animate(next));
   }
 
-  draw() {
-    const braking = this.state === "braking" || this.state === "curb" || this.state === "pedestrian";
+  draw(now = 0) {
     if (this.chase.gl) {
       this.chase.draw({
         x: this.x, z: this.y, heading: this.heading,
         vehicleType: this.vehicleType, cameraHeading: this.cameraHeading,
-        wheelAngle: this.wheelAngle, wheelRotations: this.wheelRotations, braking,
+        wheelAngle: this.wheelAngle, wheelRotations: this.wheelRotations, braking: this.brakeLight,
+        pitch: this.pitch, lean: this.lean, shake: this.shake, time: now / 1000,
+        pace: Math.min(1, this.shownSpeed / 11),
         pedestrians: this.pedestrians,
         spaceTheme: this.spaceTheme,
       });
@@ -606,7 +682,7 @@ export class DrivingSimulator {
     const vehicleScale = inset ? scale * 1.35 : scale;
     context.drawImage(this.mapVehicles[this.vehicleType], -1.19 * vehicleScale, -1.84 * vehicleScale,
       2.38 * vehicleScale, 3.68 * vehicleScale);
-    if (this.state === "braking" || this.state === "curb" || this.state === "pedestrian") {
+    if (this.brakeLight) {
       box(context, "#ffb06c", -1.04 * scale, 1.23 * scale, .38 * scale, .31 * scale);
       box(context, "#ffb06c", .66 * scale, 1.23 * scale, .38 * scale, .31 * scale);
     }
