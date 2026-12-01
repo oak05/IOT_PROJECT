@@ -5,7 +5,9 @@
 //          sub car/limit  {"scale":0.5}  (retain)     → จำกัดความเร็ว 0–1 จาก rotary encoder บน Pi
 //          pub car/ack    {"seq":1}
 //          pub car/sensors (5 Hz)  {"dist_cm","v","steer","brake","tilt","pitch","roll","orient","alert",
-//                                   "crash","yaw_dps","corr","spd_cms","horn","limit","mode"}
+//                                   "crash","yaw_dps","corr","spd_cms","horn","limit","mode",
+//                                   "hdg","mpu_err","accel_bad","spin_trips","stall_stops","tx_skip",
+//                                   "rx_gap_ms","wd_trips","loop_max_ms","rssi"}  ← วินิจฉัย/ความปลอดภัย
 //          pub car/sensors (scan)  {"scan_angle":45,"dist_cm":80.1,"mode":"scan"}
 //          pub car/alert  (retain) {"level":0|1|2,"type":"ok|tilt|danger|flipped|crash","orient",...}
 //          pub car/status (retain) {"state":"online","brake":0,"cal":1}   Last Will = {"state":"offline"}
@@ -18,6 +20,7 @@
 #include <ArduinoJson.h>
 #include <Wire.h>
 #include <Preferences.h>
+#include <ArduinoOTA.h>
 
 // ---------- config: แก้ตรงนี้ ----------
 #include "secrets.h"                                  // WIFI_SSID / WIFI_PASS (ไม่อยู่ใน git)
@@ -28,22 +31,26 @@ const uint16_t BROKER_PORT = 1883;
 #define MOTOR_TEST     0    // 1 = ทดสอบมอเตอร์อย่างเดียว ไม่ใช้ WiFi (ขั้น A4)
 #define BUZZER_PASSIVE 0    // TMB12A05 = active buzzer = 0 ; ถ้าเงียบหรือดังแค่ "ติ๊ก" ลองเปลี่ยนเป็น 1
 
-const int   MIN_PWM      = 10;     // duty ต่ำสุดที่ล้อเริ่มหมุน (0–255)
-const int   MAX_PWM      = 20;     // duty สูงสุดที่ v = 1.0 (255 = เร็วสุด) ลดลงเพื่อให้รถช้า
-const float STEER_GAIN   = 0.05;   // คูณ steer ที่สั่งมาทาง car/cmd (1.0 = เดิม) ยิ่งน้อยยิ่งเลี้ยวช้า
+const int   MIN_PWM      = 160;    // ล้อเริ่มหมุนที่ duty ~150–200 (ทดสอบล้อ 1 ธ.ค. หลังถอด jumper ENA/ENB)
+const int   MAX_PWM      = 212;    // × TRIM_RIGHT 1.2 = 255 พอดี
+const float STEER_GAIN   = 0.6;    // คูณ steer ที่สั่งมา ; ต่ำกว่านี้ล้อไม่ถึงแรงขั้นต่ำ เลี้ยวไม่ได้
 const bool  PIVOT_TURN   = true;   // เลี้ยวอยู่กับที่ (v≈0) หมุนล้อเดียว แทนสองล้อสวนกัน → ช้าลงครึ่งหนึ่ง
-const float TRIM_LEFT    = 1.00;   // หลัง calibrate แล้วไม่ต้องจูนเอง (ใช้ steer_offset แทน)
-const float TRIM_RIGHT   = 1.00;
+const float TRIM_LEFT    = 1.00;   // คูณ duty ทั้งหมดของล้อนั้น: รถเบี้ยวขวา (ล้อขวาช้า) → เพิ่ม TRIM_RIGHT
+const float TRIM_RIGHT   = 1.10;   // 1.20 ตั้งตอนแบตอ่อน → แบตเต็มล้อขวาแรงเกิน รถเบี้ยวซ้าย; ที่เหลือให้ steer_offset + heading hold
 const bool  INVERT_LEFT  = false;  // ล้อหมุนกลับทิศ → เปลี่ยนเป็น true แทนการสลับสาย
 const bool  INVERT_RIGHT = false;
+const bool  ACTIVE_BRAKE = true;   // หยุด = ช็อตมอเตอร์ (IN1=IN2=HIGH) ล้อหยุดทันทีพร้อมกัน ; false = ปล่อยไหล (coast)
 const float BRAKE_CM     = 20.0;   // auto-brake
-const uint32_t CMD_TIMEOUT_MS = 300;  // watchdog
+const uint32_t CMD_TIMEOUT_MS = 600;  // watchdog (300 → 600: iPhone hotspot ค้าง 0.3–0.6 s บ่อย รถกระตุก)
 const int   SCAN_MIN = 15, SCAN_MAX = 165, SCAN_STEP = 15;
 const uint32_t SCAN_DWELL_MS = 80;
 
 const bool  HEADING_HOLD = true;   // ใช้ gyro ช่วยให้วิ่งตรงตอน steer = 0 (ทำงานหลัง calibrate เท่านั้น)
-const float KP_YAW = 0.006f;       // steer ต่อ 1 deg/s ที่เบี้ยว
-const float KI_YAW = 0.015f;       // steer ต่อ 1 deg ที่หัวรถเบนไป
+// heading hold: gain หารด้วย turn_dps_per_steer ที่ calibrate ได้ → loop gain คงที่ไม่ว่าแบตอ่อน/เต็ม
+const float HH_KP = 1.5f;          // steer = HH_KP * (deg/s ที่เบี้ยว) / turnPerSteer   (≈0.008 ที่ 180 dps/steer)
+const float HH_KI = 4.0f;          // steer = HH_KI * (deg ที่หัวเบน)   / turnPerSteer   (≈0.022)
+const float HH_MAX_FRAC = 0.6f;    // ค่าแก้ไม่เกิน 60% ของ |v| → ล้อไม่มีวันหมุนกลับทาง รถไม่หมุนอยู่กับที่
+const float SPIN_GUARD_DEG = 45;   // วิ่งตรงอยู่แต่หัวเบนเกินนี้ = ผิดปกติ → หยุดรถ 1 s
 const uint32_t HORN_MAX_MS = 2000;
 
 // แจ้งเตือนท่าทางรถ (MPU6050)
@@ -63,6 +70,17 @@ uint8_t mpuAddr = 0x68;                               // AD0 ลอย/GND = 0x6
 // ---------- state ----------
 WiFiClient   net;
 PubSubClient mqtt(net);
+
+// socket ส่งต่อได้ทันทีไหม (lwIP บอก writable เมื่อบัฟเฟอร์ว่างพอ) — ไม่ว่าง = ข้าม ไม่รอ
+// เหตุผล: WiFiClient::write() รอได้ถึง 10 s ตอน WiFi สะดุด (มอเตอร์แปรงถ่านปล่อยคลื่นรบกวนตอนหมุน)
+bool netWritable() {
+  int fd = net.fd();
+  if (fd < 0) return false;
+  fd_set ws; FD_ZERO(&ws); FD_SET(fd, &ws);
+  struct timeval tv = {0, 0};
+  return select(fd + 1, NULL, &ws, NULL, &tv) > 0;
+}
+
 Preferences  prefs;
 
 // ---------- PWM ผ่าน LEDC โดยตรง ----------
@@ -110,9 +128,20 @@ uint32_t lastScanMs = 0;
 
 // MPU
 bool     mpuOk = false;
+uint32_t mpuGoodMs = 0;            // อ่าน MPU สำเร็จครั้งล่าสุด
+uint32_t mpuErrN = 0;              // สะสม: อ่านไม่สำเร็จ/ค่าค้าง/ค่าผิด
+uint32_t mpuErrBus = 0, mpuErrFrozen = 0, mpuErrZero = 0;
+uint8_t  mpuPrev[14];
+uint8_t  mpuSameN = 0;             // เฟรมดิบซ้ำเดิมติดกัน = MPU ค้าง/รีเซ็ต
+uint32_t spinStopUntil = 0, spinTrips = 0;
+volatile uint32_t loopBeatMs = 0;      // loop() เดินล่าสุด (safetyTask ใช้)
+volatile uint32_t stallStops = 0;      // สะสม: safetyTask เบรกเพราะ loop ค้าง
+volatile uint8_t  loopStage = 0;       // loop() ทำส่วนไหนอยู่ (ดูว่าค้างที่ไหน)
+volatile uint16_t stallAt[10] = {0};   // 1 OTA 2 connect 3 mqtt-rx/ack 4 mpu 5 alert 6 dist 7 status 8 drive 9 sensors-pub
+bool statusDirty = false;
 float    axG = 0, ayG = 0, azG = 1, gzRaw = 0;   // g, deg/s
 float    axF = 0, ayF = 0, azF = 1;              // accel กรองแล้ว (low-pass) ใช้หาท่าทางรถ
-float    ax0 = 0, ay0 = 0;                       // accel ตอนนิ่ง (ลบแรงโน้มถ่วงจากความเอียง)
+float    ax0 = 0, ay0 = 0, az0 = 1;              // accel ตอนนิ่งตอนบูต = ทิศ "ขึ้น" ของรถ (ติด MPU ด้านไหนก็ได้)
 float    gzBias = 0;
 float    gyroTurn = 0;                           // deg/s, + = หมุนไปทางเดียวกับ steer +
 float    heading = 0;                            // deg (integrate)
@@ -134,6 +163,8 @@ float    yawSign = 1;
 float    turnPerSteer = 100;     // deg/s ต่อ steer 1.0
 float    steerOffset = 0;        // ชดเชยรถเบี้ยว (feed-forward)
 const float CAL_V[3] = {0.4f, 0.7f, 1.0f};
+const float CAL_MIN_CM = 50, CAL_MAX_CM = 130;   // ระยะผนังที่ใช้ calibrate ได้ (เกิน ~130 cm HC-SR04 อ่านไม่นิ่ง ทดสอบ 1 ธ.ค.)
+const float CAL_BACK_V = 0.45f;                  // ความเร็วตอนถอยกลับที่เดิม
 float    speedTable[3] = {0, 0, 0};   // cm/s ที่ v = 0.4 / 0.7 / 1.0
 int      fwdAxis = 0;                 // 0 = X, 1 = Y ของ MPU ที่ชี้ไปหน้ารถ
 float    fwdSign = 1;
@@ -142,6 +173,8 @@ String   calRequest = "";
 
 // heading hold
 bool     holding = false;
+bool     refValid = false;          // ทิศอ้างอิงยังใช้ได้ (ยังไม่ได้เลี้ยวตั้งแต่วิ่งตรงครั้งก่อน)
+uint32_t lastStraightMs = 0;
 float    headingRef = 0, steerCorr = 0;
 
 // horn
@@ -149,6 +182,16 @@ bool     hornOn = false;
 uint32_t hornUntilMs = 0;
 
 uint32_t lastSensorsMs = 0, lastReconnectMs = 0;
+
+// สถิติเครือข่าย (ส่งไปกับ car/sensors) ใช้ดูว่า WiFi/MQTT ค้างจนรถกระตุกไหม
+uint32_t netLastRxMs = 0;      // เวลาได้ car/cmd ล่าสุด
+uint32_t netGapMax = 0;        // ช่วงห่าง car/cmd นานสุดในรอบรายงานนี้ (ms)
+uint32_t netRxN = 0;           // จำนวน car/cmd ในรอบรายงานนี้
+uint32_t netLate = 0;          // สะสม: car/cmd มาช้ากว่า CMD_TIMEOUT_MS
+uint32_t netWdTrips = 0;       // สะสม: watchdog หยุดรถระหว่างที่ถูกสั่งให้วิ่ง
+bool     netWdTripped = false;
+uint32_t loopPrevUs = 0, loopMaxUs = 0;
+uint32_t txSkip = 0;               // สะสม: ข้ามการส่ง telemetry/ack เพราะ socket เต็ม (กัน loop ค้าง)   // loop ค้างนานสุดในรอบรายงานนี้
 
 // ---------- horn (TMB12A05) ----------
 void hornSet(bool on) {
@@ -177,19 +220,23 @@ void setMotor(int in1, int in2, int en, int ch, float s, bool invert, float trim
   s = constrain(s, -1.0f, 1.0f);
   if (invert) s = -s;
   if (fabs(s) < 0.02f) {
-    digitalWrite(in1, LOW); digitalWrite(in2, LOW); pwmWrite(en, ch, 0);
+    if (ACTIVE_BRAKE) {          // L298N: EN=HIGH, IN1=IN2 → brake (ไม่ให้ล้อไหลไม่เท่ากันจนหัวรถเบี้ยวตอนจอด)
+      digitalWrite(in1, HIGH); digitalWrite(in2, HIGH); pwmWrite(en, ch, 255);
+    } else {
+      digitalWrite(in1, LOW); digitalWrite(in2, LOW); pwmWrite(en, ch, 0);
+    }
     return;
   }
   digitalWrite(in1, s > 0 ? HIGH : LOW);
   digitalWrite(in2, s > 0 ? LOW : HIGH);
-  int duty = MIN_PWM + (int)((MAX_PWM - MIN_PWM) * fabs(s) * trim);
+  int duty = (int)((MIN_PWM + (MAX_PWM - MIN_PWM) * fabs(s)) * trim);
   pwmWrite(en, ch, constrain(duty, 0, 255));
 }
 
-void drive(float v, float steer) {
+void drive(float v, float steer, bool allowPivot = true) {
   float l = constrain(v + steer, -1.0f, 1.0f);
   float r = constrain(v - steer, -1.0f, 1.0f);
-  if (PIVOT_TURN && fabs(v) < 0.05f) {        // เลี้ยวขวา = ล้อซ้ายเดินหน้า ล้อขวาหยุด
+  if (allowPivot && PIVOT_TURN && fabs(v) < 0.05f) {        // เลี้ยวขวา = ล้อซ้ายเดินหน้า ล้อขวาหยุด
     l = steer > 0 ?  steer : 0;
     r = steer < 0 ? -steer : 0;
   }
@@ -212,10 +259,52 @@ float median3(float a, float b, float c) {
   return max(min(a, b), min(max(a, b), c));
 }
 
-void updateDistance() {
-  distBuf[distIdx] = readDistanceOnce();
+// กรองค่า HC-SR04 (ทดสอบ 1 ธ.ค.: ตอนมอเตอร์หมุนอ่านได้ 20 cm หลอกๆ ทั้งที่ผนังอยู่ 120 cm → auto-brake ทำงานเอง)
+// - ระยะลดลงเกิน 15 cm ใน 1 รอบ (60 ms ≈ 2.5 m/s รถคันนี้วิ่งไม่ได้) ต้องอ่านได้ใกล้เคียงกัน 3 ครั้งติดถึงเชื่อ
+// - ไม่มี echo ต้อง 3 ครั้งติดถึงเป็น 999
+float    distPend = 0;
+uint8_t  distPendN = 0, noEchoN = 0;
+const uint8_t NO_ECHO_HOLD = 25;               // ใกล้ผนังแล้ว echo หาย: ถือค่าเดิมไว้ ~1.5 s ก่อนยอมเป็น 999
+void acceptDistance(float d) {
+  distBuf[distIdx] = d;
   distIdx = (distIdx + 1) % 3;
   distCm = median3(distBuf[0], distBuf[1], distBuf[2]);
+}
+void updateDistance() {
+  float r = readDistanceOnce();
+  if (r >= 900) {
+    distPendN = 0;
+    if (noEchoN < 255) noEchoN++;
+    // ใกล้ผนัง/เข้าเอียง HC-SR04 มัก echo หาย → ถ้าเพิ่งเห็นของใกล้ ให้ถือว่ายังอยู่ (ไม่ใช่ทางโล่ง)
+    uint8_t need = distCm < 100 ? NO_ECHO_HOLD : 3;
+    if (noEchoN >= need) { for (float& b : distBuf) b = 999; distCm = 999; }
+    return;
+  }
+  noEchoN = 0;
+  if (r < distCm - 15) {                       // ใกล้ขึ้นแบบกระโดด → รอยืนยัน
+    // เทียบกับค่าที่อ่านครั้งก่อน (ไม่ใช่ครั้งแรก) เพราะรถกำลังวิ่งเข้าหา ระยะลด ~4 cm ทุกครั้ง
+    if (distPendN && fabs(r - distPend) < 10) distPendN++;
+    else distPendN = 1;
+    distPend = r;
+    if (distPendN < 3) return;
+    for (float& b : distBuf) b = r;            // ยืนยันแล้ว: ของอยู่ใกล้จริง
+  }
+  distPendN = 0;
+  acceptDistance(r);
+}
+
+// ระยะตอนรถนิ่ง: วัด 7 ครั้ง ทิ้งค่าที่ไม่มี echo แล้วเอา median ; อ่านได้ไม่ถึง 4 ครั้ง = 999
+float distStable() {
+  float v[7]; int n = 0;
+  for (int i = 0; i < 7; i++) {
+    float d = readDistanceOnce();
+    if (d < 900) v[n++] = d;
+    delay(30);
+  }
+  if (n < 4) return 999;
+  for (int i = 1; i < n; i++) for (int j = i; j > 0 && v[j - 1] > v[j]; j--) { float t = v[j]; v[j] = v[j - 1]; v[j - 1] = t; }
+  if (v[n / 2 + 1] - v[n / 2 - 1] > 4) return 999;   // ค่ากลางๆ ต่างกันเกิน 4 cm = เสียงสะท้อนจากหลายวัตถุ ใช้ไม่ได้
+  return v[n / 2];
 }
 
 float distNow() {                      // วัด 3 ครั้งตอนรถนิ่ง
@@ -248,39 +337,49 @@ bool mpuReadRaw() {
   if (!mpuOk) return false;
   Wire.beginTransmission(mpuAddr);
   Wire.write(0x3B);
-  if (Wire.endTransmission(false) != 0) return false;
-  if (Wire.requestFrom((int)mpuAddr, 14) != 14) return false;
-  int16_t r[7];
-  for (int i = 0; i < 7; i++) {
-    uint8_t hi = Wire.read();
-    uint8_t lo = Wire.read();
-    r[i] = (int16_t)((hi << 8) | lo);
+  if (Wire.endTransmission(false) != 0) { mpuErrBus++; return false; }
+  if (Wire.requestFrom((int)mpuAddr, 14) != 14) { mpuErrBus++; return false; }
+  uint8_t b[14];
+  for (int i = 0; i < 14; i++) b[i] = Wire.read();
+  // MPU โดนไฟกระชาก/รีเซ็ต → ค่าดิบค้างเท่าเดิมทุกเฟรม (ปกติมี noise เปลี่ยนทุกครั้ง)
+  if (memcmp(b, mpuPrev, 14) == 0) { if (mpuSameN < 255) mpuSameN++; }
+  else mpuSameN = 0;
+  memcpy(mpuPrev, b, 14);
+  if (mpuSameN >= 10) {
+    mpuErrFrozen++;
+    if (mpuSameN == 10) {                                 // ปลุก + ตั้งค่าใหม่ (bias เดิมยังใช้ได้)
+      mpuWrite(0x6B, 0x01); mpuWrite(0x1A, 0x03); mpuWrite(0x1B, 0x08); mpuWrite(0x1C, 0x10);
+    }
+    return false;
   }
+  int16_t r[7];
+  for (int i = 0; i < 7; i++) r[i] = (int16_t)((b[2 * i] << 8) | b[2 * i + 1]);
   axG = r[0] / 4096.0f; ayG = r[1] / 4096.0f; azG = r[2] / 4096.0f;   // ±8g
   gzRaw = r[6] / 65.5f;                                               // ±500 dps
   return true;
 }
 
 void calibrateGyroBias() {
-  float sz = 0, sx = 0, sy = 0, mn = 1e9, mx = -1e9;
+  float sz = 0, sx = 0, sy = 0, sa = 0, mn = 1e9, mx = -1e9;
   int n = 0;
   for (int i = 0; i < 200; i++) {
     if (mpuReadRaw()) {
-      sz += gzRaw; sx += axG; sy += ayG; n++;
+      sz += gzRaw; sx += axG; sy += ayG; sa += azG; n++;
       mn = min(mn, gzRaw); mx = max(mx, gzRaw);
     }
     delay(5);
   }
   if (!n) return;
-  gzBias = sz / n; ax0 = sx / n; ay0 = sy / n;
-  axF = ax0; ayF = ay0; azF = azG;
+  gzBias = sz / n; ax0 = sx / n; ay0 = sy / n; az0 = sa / n;
+  axF = ax0; ayF = ay0; azF = az0;
   Serial.printf("gyro bias %.2f dps (แกว่ง %.1f)%s\n", gzBias, mx - mn,
                 (mx - mn) > 8 ? "  !! รถขยับระหว่างวัด ลองใหม่" : "");
 }
 
 void mpuInit() {
   Wire.begin(PIN_SDA, PIN_SCL);
-  Wire.setClock(400000);
+  Wire.setClock(100000);                 // 400k → 100k: ทนสัญญาณรบกวนจากมอเตอร์ (14 byte ใช้ ~1.6 ms)
+  Wire.setTimeOut(5);
   if (!i2cPresent(0x68) && i2cPresent(0x69)) mpuAddr = 0x69;
   mpuOk = mpuWrite(0x6B, 0x01)      // wake up, clock = gyro PLL
        && mpuWrite(0x1A, 0x03)      // DLPF ~44 Hz
@@ -293,17 +392,30 @@ void mpuInit() {
   calibrateGyroBias();
 }
 
-// ท่าทางรถจาก accel ที่กรองแล้ว: pitch + = หัวเชิด, roll + = เอียงขวา (ด้านซ้ายยกขึ้น)
+// ท่าทางรถเทียบกับแรงโน้มถ่วงตอนบูต (รถวางบนพื้นเรียบ) → ติด MPU หงายหรือคว่ำก็ได้
+// pitch + = หัวเชิด, roll + = เอียงขวา (ด้านซ้ายยกขึ้น)
 void updateOrientation() {
-  float ax = axF - ax0, ay = ayF - ay0, az = azF;          // เทียบกับระดับตอนบูต
-  tiltDeg = atan2f(sqrtf(ax * ax + ay * ay), az) * 180.0f / PI;
-  float fwd  = fwdAxis == 0 ? fwdSign * ax : fwdSign * ay;
-  float left = fwdAxis == 0 ? fwdSign * ay : -fwdSign * ax; // Z ชี้ขึ้น: X หน้า → Y ซ้าย
-  pitchDeg = atan2f(fwd,  sqrtf(left * left + az * az)) * 180.0f / PI;
-  rollDeg  = atan2f(left, sqrtf(fwd * fwd + az * az)) * 180.0f / PI;
+  float gn = sqrtf(axF * axF + ayF * ayF + azF * azF);
+  float n0 = sqrtf(ax0 * ax0 + ay0 * ay0 + az0 * az0);
+  if (gn < 0.2f || n0 < 0.2f) return;
+  float ux = ax0 / n0, uy = ay0 / n0, uz = az0 / n0;                // แกน "ขึ้น"
+  float ex = fwdAxis == 0 ? fwdSign : 0, ey = fwdAxis == 1 ? fwdSign : 0;   // แกนหน้ารถ (จาก calibrate)
+  float d = ex * ux + ey * uy;
+  float fx = ex - d * ux, fy = ey - d * uy, fz = -d * uz;           // ตัดส่วนที่ขนานกับ "ขึ้น" ออก
+  float fn = sqrtf(fx * fx + fy * fy + fz * fz);
+  if (fn < 1e-3f) return;
+  fx /= fn; fy /= fn; fz /= fn;
+  float lx = uy * fz - uz * fy, ly = uz * fx - ux * fz, lz = ux * fy - uy * fx;   // ซ้าย = ขึ้น × หน้า
+  float gu = (axF * ux + ayF * uy + azF * uz) / gn;
+  float gf = (axF * fx + ayF * fy + azF * fz) / gn;
+  float gl = (axF * lx + ayF * ly + azF * lz) / gn;
+  tiltDeg  = acosf(constrain(gu, -1.0f, 1.0f)) * 180.0f / PI;
+  pitchDeg = atan2f(gf, sqrtf(gl * gl + gu * gu)) * 180.0f / PI;
+  rollDeg  = atan2f(gl, sqrtf(gf * gf + gu * gu)) * 180.0f / PI;
+  bool upsideDown = gu < -0.5f;
 
   Orient o;
-  if (azF < -0.5f)          o = O_FLIPPED;
+  if (upsideDown)           o = O_FLIPPED;
   else if (tiltDeg > 60)    o = O_ON_SIDE;
   else if (tiltDeg < 15)    o = O_FLAT;
   else if (fabs(pitchDeg) >= fabs(rollDeg)) o = pitchDeg > 0 ? O_NOSE_UP : O_NOSE_DOWN;
@@ -330,17 +442,25 @@ void updateOrientation() {
 }
 
 bool mpuRead() {
-  if (!mpuReadRaw()) return false;
+  if (!mpuReadRaw()) { mpuErrN++; return false; }        // gyro ค่าเก่าใช้ต่อได้ไม่เกิน 60 ms (gyroValid)
+  // ทดสอบ 1 ธ.ค.: ตอนมอเตอร์หมุน accel บางเฟรมอ่านได้ ~0 g ทุกแกน แต่ gyro ในเฟรมเดียวกันปกติ
+  // → accel เสีย: ไม่อัปเดตท่าทาง/ชน แต่ยังใช้ gyro (ไม่งั้น heading นับมุมขาด รถเบี้ยว)
   float g = sqrtf(axG * axG + ayG * ayG + azG * azG);
-  if (fabs(g - 1.0f) > 1.5f) crashUntilMs = millis() + 1000;
-  const float a = 0.15f;                                 // low-pass ไม่ให้แรงสั่นตอนวิ่งทำให้เตือนมั่ว
-  axF += a * (axG - axF); ayF += a * (ayG - ayF); azF += a * (azG - azF);
+  bool accelOk = g > 0.3f && g < 4.0f;
+  if (!accelOk) mpuErrZero++;
+  if (fabs(gzRaw) > 450.0f) { mpuErrN++; return false; }  // gyro เพี้ยน (รถคันนี้หมุนไม่ถึง 150 dps)
+  if (accelOk) {
+    if (fabs(g - 1.0f) > 1.5f) crashUntilMs = millis() + 1000;
+    const float a = 0.15f;                               // low-pass ไม่ให้แรงสั่นตอนวิ่งทำให้เตือนมั่ว
+    axF += a * (axG - axF); ayF += a * (ayG - ayF); azF += a * (azG - azF);
+  }
   gyroTurn = yawSign * (gzRaw - gzBias);
   uint32_t nowUs = micros();
   float dt = lastGyroUs ? (nowUs - lastGyroUs) / 1e6f : 0;
   lastGyroUs = nowUs;
   if (dt > 0.1f) dt = 0;
   heading += gyroTurn * dt;
+  mpuGoodMs = millis();
   return true;
 }
 
@@ -383,6 +503,8 @@ float speedEstimate(float v) {           // cm/s จากตาราง calibr
 
 // ---------- MQTT ----------
 void publishStatus() {
+  if (!netWritable()) { statusDirty = true; return; }   // ส่งทีหลัง (ไม่รอ)
+  statusDirty = false;
   char buf[112];
   snprintf(buf, sizeof(buf), "{\"state\":\"online\",\"brake\":%d,\"cal\":%d,\"mode\":\"%s\"}",
            braking, calibrated, mode.c_str());
@@ -390,6 +512,7 @@ void publishStatus() {
 }
 
 void publishAlert() {
+  if (!netWritable()) return;                          // alertDirty ยังค้าง → ส่งรอบหน้า
   char buf[160];
   snprintf(buf, sizeof(buf),
     "{\"level\":%d,\"type\":\"%s\",\"orient\":\"%s\",\"tilt\":%.1f,\"pitch\":%.1f,\"roll\":%.1f}",
@@ -438,6 +561,15 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
   cmdSteer = doc["steer"] | 0.0f;
   lastCmdMs = millis();
 
+  uint32_t gap = lastCmdMs - netLastRxMs;
+  if (netLastRxMs && gap < 5000) {                  // ไม่นับช่วงที่ไม่มีใครขับ
+    if (gap > netGapMax) netGapMax = gap;
+    if (gap > CMD_TIMEOUT_MS) netLate++;
+  }
+  netLastRxMs = lastCmdMs;
+  netRxN++;
+  netWdTripped = false;
+
   if (newMode == "scan" && mode != "scan") startScan();
   if (newMode != "scan" && scanActive && newMode != "stop") {
     scanActive = false;
@@ -448,30 +580,56 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
   if (doc["seq"].is<long>()) {
     char ack[48];
     snprintf(ack, sizeof(ack), "{\"seq\":%ld}", (long)doc["seq"].as<long>());
-    mqtt.publish("car/ack", ack);
+    if (netWritable()) mqtt.publish("car/ack", ack); else txSkip++;
   }
 }
 
-void resolveBroker() {
+IPAddress brokerIp;                                  // จำไว้หลังหาเจอครั้งแรก ต่อใหม่ได้เร็ว
+// หา Pi: mDNS "pi.local" ใช้ได้ทุก hotspot (iPhone 172.20.10.x / Android 192.168.x / 10.x)
+// ไม่รับ IP ของ Docker (172.17/172.18) ; ถ้า mDNS ไม่เจอ ใช้ BROKER_FALLBACK เฉพาะตอนอยู่บน iPhone hotspot
+bool dockerIp(IPAddress ip) { return ip[0] == 172 && (ip[1] == 17 || ip[1] == 18); }
+bool resolveBroker() {
+  if (brokerIp != IPAddress(0, 0, 0, 0)) { mqtt.setServer(brokerIp, BROKER_PORT); return true; }
   IPAddress ip = MDNS.queryHost(BROKER_HOST, 2000);
-  if (ip != IPAddress(0, 0, 0, 0) && ip[0] == 172 && ip[1] == 20) {   // กัน IP ของ Docker (172.17/172.18)
+  if (ip != IPAddress(0, 0, 0, 0) && !dockerIp(ip)) {
     Serial.printf("broker via mDNS: %s\n", ip.toString().c_str());
+    brokerIp = ip;
     mqtt.setServer(ip, BROKER_PORT);
-  } else {
+    return true;
+  }
+  IPAddress me = WiFi.localIP();
+  if (me[0] == BROKER_FALLBACK[0] && me[1] == BROKER_FALLBACK[1] && me[2] == BROKER_FALLBACK[2]) {
     Serial.printf("mDNS failed, fallback %s\n", BROKER_FALLBACK.toString().c_str());
     mqtt.setServer(BROKER_FALLBACK, BROKER_PORT);
+    return true;
   }
+  Serial.println("mDNS failed, no broker on this network yet");
+  return false;
 }
 
+bool wasConnected = false;
+IPAddress lastLocalIp;
+uint8_t mqttFails = 0;
 void ensureConnected() {
-  if (mqtt.connected()) return;
+  if (mqtt.connected()) { wasConnected = true; return; }
+  if (wasConnected) {
+    wasConnected = false;
+    Serial.printf("MQTT lost state=%d wifi=%d rssi=%d dBm\n", mqtt.state(), WiFi.status(), WiFi.RSSI());
+  }
   stopMotors();
   if (millis() - lastReconnectMs < 2000) return;
   lastReconnectMs = millis();
   if (WiFi.status() != WL_CONNECTED) { Serial.println("WiFi down"); return; }
-  resolveBroker();
+  // เปลี่ยน hotspot (IP ตัวเองเปลี่ยน) หรือต่อไม่ติดหลายครั้ง → IP ของ Pi ที่จำไว้อาจเก่า หาใหม่
+  if (WiFi.localIP() != lastLocalIp || mqttFails >= 3) {
+    lastLocalIp = WiFi.localIP();
+    brokerIp = IPAddress(0, 0, 0, 0);
+    mqttFails = 0;
+  }
+  if (!resolveBroker()) return;
   if (mqtt.connect("esp32-car", "car/status", 1, true, "{\"state\":\"offline\"}")) {
-    Serial.println("MQTT connected");
+    Serial.printf("MQTT connected (rssi %d dBm)\n", WiFi.RSSI());
+    mqttFails = 0;
     mqtt.subscribe("car/cmd");
     mqtt.subscribe("car/horn");
     mqtt.subscribe("car/calib");
@@ -479,21 +637,29 @@ void ensureConnected() {
     publishStatus();
     alertDirty = true;
   } else {
-    Serial.printf("MQTT failed rc=%d\n", mqtt.state());
+    Serial.printf("MQTT failed rc=%d (rssi %d dBm)\n", mqtt.state(), WiFi.RSSI());
+    mqttFails++;
   }
 }
 
 void publishSensors() {
-  char buf[400];
+  if (!netWritable()) { txSkip++; return; }
+  char buf[640];
   int crash = millis() < crashUntilMs ? 1 : 0;
   snprintf(buf, sizeof(buf),
     "{\"dist_cm\":%.1f,\"v\":%.2f,\"steer\":%.2f,\"brake\":%d,\"tilt\":%.1f,\"pitch\":%.1f,\"roll\":%.1f,"
     "\"orient\":\"%s\",\"alert\":%d,\"crash\":%d,\"yaw_dps\":%.1f,\"corr\":%.2f,\"spd_cms\":%.1f,"
-    "\"horn\":%d,\"limit\":%.2f,\"mode\":\"%s\"}",
+    "\"horn\":%d,\"limit\":%.2f,\"mode\":\"%s\",\"hdg\":%.1f,"
+    "\"mpu_err\":%lu,\"accel_bad\":%lu,\"spin_trips\":%lu,\"stall_stops\":%lu,\"tx_skip\":%lu,"
+    "\"stall_at\":\"%u/%u/%u/%u/%u/%u/%u/%u/%u/%u\",\"rx_gap_ms\":%lu,\"wd_trips\":%lu,\"loop_max_ms\":%.1f,\"rssi\":%d}",
     distCm, cmdV, cmdSteer, braking, tiltDeg, pitchDeg, rollDeg,
     ORIENT_NAME[orient], alertLevel, crash, gyroTurn, steerCorr, speedEstimate(appliedV),
-    hornOn, speedLimit, mode.c_str());
+    hornOn, speedLimit, mode.c_str(), heading,
+    (unsigned long)mpuErrN, (unsigned long)mpuErrZero, (unsigned long)spinTrips, (unsigned long)stallStops, (unsigned long)txSkip,
+    stallAt[0], stallAt[1], stallAt[2], stallAt[3], stallAt[4], stallAt[5], stallAt[6], stallAt[7], stallAt[8], stallAt[9],
+    (unsigned long)netGapMax, (unsigned long)netWdTrips, loopMaxUs / 1000.0f, (int)WiFi.RSSI());
   mqtt.publish("car/sensors", buf);
+  netGapMax = 0; netRxN = 0; loopMaxUs = 0;
 }
 
 void publishScanPoint(int angle, float d) {
@@ -509,15 +675,37 @@ struct CalStats {
   float lx = 0, ly = 0; int ln = 0;           // accel เฉลี่ยช่วงออกตัว 250 ms
 };
 
+// log ขั้นตอน calibrate ทั้ง Serial และ MQTT car/log (ดูได้โดยไม่ต้องเสียบสาย)
+void calLog(const char* fmt, ...) {
+  char buf[160];
+  va_list ap; va_start(ap, fmt); vsnprintf(buf, sizeof(buf), fmt, ap); va_end(ap);
+  Serial.println(buf);
+  if (mqtt.connected() && netWritable()) { mqtt.publish("car/log", buf); mqtt.loop(); }
+}
+
+// มุมหันของรถระหว่าง calibrate (องศา ทิศตาม gyro ดิบ) ใช้หมุนกลับให้หันหน้าเข้าผนังเหมือนเดิม
+float    calYaw = 0;
+uint32_t calYawUs = 0;
+void calYawReset() { calYaw = 0; calYawUs = micros(); }
+void calYawUpdate() {                       // เรียกหลัง mpuRead() สำเร็จ
+  uint32_t nu = micros();
+  float dt = (nu - calYawUs) / 1e6f;
+  calYawUs = nu;
+  if (dt > 0 && dt < 0.1f) calYaw += (gzRaw - gzBias) * dt;
+}
+
 // รอ ms โดยยังอ่าน MPU/MQTT ; forward = true จะหยุดเองถ้าเหลือระยะ < 30 cm
 bool calWait(uint32_t ms, CalStats* st, bool forward) {
   uint32_t t0 = millis(), lastD = 0, lastUs = micros();
+  int closeHits = 0;
   while (millis() - t0 < ms) {
     mqtt.loop();
     hornUpdate();
     if (!mqtt.connected()) calAbort = true;
     if (calAbort) { stopMotors(); return false; }
-    if (mpuRead() && st) {
+    bool fresh = mpuRead();
+    if (fresh) calYawUpdate();
+    if (fresh && st) {
       uint32_t nu = micros();
       float dt = (nu - lastUs) / 1e6f;
       lastUs = nu;
@@ -528,12 +716,73 @@ bool calWait(uint32_t ms, CalStats* st, bool forward) {
     }
     if (forward && millis() - lastD >= 60) {
       lastD = millis();
-      updateDistance();
-      if (distCm < 30) return true;           // ใกล้ผนังแล้ว จบช่วงนี้ก่อนเวลา
+      float d = readDistanceOnce();            // ตอนมอเตอร์หมุน HC-SR04 อ่านพลาดบ่อย → ต้องใกล้จริง 3 ครั้งติดถึงหยุด
+      closeHits = d < 25 ? closeHits + 1 : 0;
+      if (closeHits >= 3) return true;
     }
     delay(5);
   }
   return true;
+}
+
+// ถอยหลังช้าๆ จนระยะถึงผนัง >= target (หรือหมดเวลา) แล้วหยุด
+bool calReverseTo(float target, uint32_t timeoutMs) {
+  uint32_t t0 = millis(), lastD = 0;
+  drive(-CAL_BACK_V, 0);
+  while (millis() - t0 < timeoutMs) {
+    mqtt.loop();
+    hornUpdate();
+    if (!mqtt.connected()) calAbort = true;
+    if (calAbort) { stopMotors(); return false; }
+    if (mpuRead()) calYawUpdate();
+    if (millis() - lastD >= 60) {
+      lastD = millis();
+      float d = readDistanceOnce();
+      if (d < 900 && d >= target - 2) break;
+    }
+    delay(5);
+  }
+  stopMotors();
+  return true;
+}
+
+// หมุนอยู่กับที่จน calYaw ≈ target ; steer + ทำให้ gyro ดิบหมุนทาง yawSign
+bool calFaceTo(float target) {
+  for (int pass = 0; pass < 5; pass++) {
+    float err = calYaw - target;
+    if (fabs(err) < 4.0f) return true;
+    float dir = (err > 0 ? -1.0f : 1.0f) * yawSign;
+    drive(0, dir * (fabs(err) > 20 ? 0.45f : 0.3f), false);
+    uint32_t t0 = millis();
+    while (millis() - t0 < 1500) {
+      mqtt.loop();
+      hornUpdate();
+      if (!mqtt.connected()) calAbort = true;
+      if (calAbort) { stopMotors(); return false; }
+      if (mpuRead()) calYawUpdate();
+      if ((calYaw - target) * (err > 0 ? 1 : -1) <= 3.0f) break;   // หยุดก่อนถึง 3° เผื่อรถไหลต่อ
+      delay(5);
+    }
+    stopMotors();
+    if (!calWait(250, nullptr, false)) return false;               // รอนิ่ง แล้วเช็คใหม่ เผื่อหมุนเลย
+  }
+  calLog("CAL face: %.1f deg off target %.1f", calYaw - target, target);
+  return true;
+}
+
+bool calFaceBack() { return calFaceTo(0); }
+
+// หาผนัง: วัดที่มุมเดิมก่อน ถ้าไม่เห็นค่อยส่าย ±6/12/18° ; เจอแล้วตั้งมุมนั้นเป็น 0 ใหม่
+float calFindWall() {
+  const float offs[] = {0, 6, -6, 12, -12, 18, -18};
+  for (float off : offs) {
+    if (off != 0 && !calFaceTo(off)) return 999;
+    float d = distStable();
+    calLog("CAL find wall: yaw %.1f -> %.1f cm", calYaw, d);
+    if (d >= CAL_MIN_CM && d <= CAL_MAX_CM) { calYaw -= off; return d; }
+  }
+  calFaceTo(0);
+  return 999;
 }
 
 void publishCalResult(bool ok, const char* err, float driftDps, float acc10, float spdAcc10) {
@@ -562,49 +811,63 @@ void runCalibration() {
   horn(80);
   ok = calWait(800, nullptr, false);
   if (ok) calibrateGyroBias();
+  calYawReset();
 
   // 1) หมุนอยู่กับที่: หาทิศของ gyro + deg/s ต่อ steer
   if (ok) {
     CalStats st;
-    drive(0, 0.5f); ok = calWait(600, &st, false); stopMotors();
+    drive(0, 0.5f, false); ok = calWait(600, &st, false); stopMotors();   // สองล้อสวนกัน = โมเดลเดียวกับตอนวิ่ง
     float spin = st.n ? st.sumTurn / st.n : 0;
     if (ok) ok = calWait(300, nullptr, false);
     if (ok && fabs(spin) < 10) { ok = false; err = "spin too small (wheels? MPU? MIN/MAX_PWM?)"; }
     if (ok) { yawSign = spin > 0 ? 1 : -1; turnPerSteer = fabs(spin) / 0.5f; }
-    if (ok) { drive(0, -0.5f); ok = calWait(600, nullptr, false); stopMotors(); }
+    calLog("CAL spin: %.1f dps at steer 0.5 -> yawSign %.0f, %.1f dps/steer", spin, yawSign, turnPerSteer);
+    if (ok) { drive(0, -0.5f, false); ok = calWait(600, nullptr, false); stopMotors(); }
     if (ok) ok = calWait(400, nullptr, false);
+    if (ok) calLog("CAL after spins: yaw %.1f deg, facing back", calYaw);
+    if (ok) ok = calFaceBack();                               // ล้อสองข้างแรงไม่เท่ากัน → หมุนกลับไม่ตรงเดิม
   }
 
-  // 2) วิ่งตรง 3 ความเร็ว: วัด cm/s จากระยะผนัง + วัดว่าเบี้ยวกี่ deg/s
-  float driftSum = 0; int driftN = 0;
+  // 2) วิ่งตรง 3 ความเร็ว: gyro วัดว่าเบี้ยวกี่ deg/s (ต้องได้เสมอ) + HC-SR04 วัด cm/s (ถ้าเห็นผนังและค่านิ่ง)
+  //    ทดสอบ 1 ธ.ค.: HC-SR04 อ่านพลาดตอนมอเตอร์หมุน จึงไม่ให้ค่าระยะทำให้ calibrate ทั้งหมดไม่ผ่าน
+  float driftSum = 0; int driftN = 0, spdOk = 0;
   for (int i = 0; i < 3 && ok; i++) {
-    float d0 = distNow();
-    if (d0 < 60 || d0 > 190) { ok = false; err = "need wall 60-190cm ahead"; break; }
+    float d0 = calFindWall();
+    bool haveWall = d0 >= CAL_MIN_CM && d0 <= CAL_MAX_CM;
     CalStats st;
     uint32_t t0 = millis();
     drive(CAL_V[i], 0);
-    ok = calWait(600, &st, true);
+    ok = calWait(600, &st, haveWall);
     uint32_t dt = millis() - t0;
-    float d1 = distCm;
     stopMotors();
     if (!ok) break;
-    speedTable[i] = max(0.0f, d0 - d1) / (dt / 1000.0f);
+    driftSum += st.sumTurn; driftN += st.n;
     lx[i] = st.ln ? st.lx / st.ln : 0; ly[i] = st.ln ? st.ly / st.ln : 0;
     ix[i] = st.intX; iy[i] = st.intY;
-    driftSum += st.sumTurn; driftN += st.n;
-    ok = calWait(400, nullptr, false);
-    if (ok) { drive(-CAL_V[i], 0); ok = calWait(dt, nullptr, false); stopMotors(); }   // ถอยกลับที่เดิม
-    if (ok) ok = calWait(500, nullptr, false);
+    ok = calWait(300, nullptr, false);                        // รอรถนิ่งก่อนวัด
+    float d1 = (ok && haveWall) ? distStable() : 999;
+    float moved = d0 - d1, spd = dt ? moved / (dt / 1000.0f) : 0;
+    bool good = haveWall && d1 < 900 && moved >= 1 && spd < 150;
+    speedTable[i] = good ? spd : 0;
+    if (good) spdOk++;
+    calLog("CAL v=%.1f d0=%.1f d1=%.1f dt=%lu -> %s %.1f cm/s, turn %.1f dps", CAL_V[i], d0, d1,
+           (unsigned long)dt, good ? "speed" : "speed ?", spd, st.n ? st.sumTurn / st.n : 0);
+    if (ok) ok = calReverseTo(haveWall ? d0 : 999, haveWall ? 2500 : (uint32_t)(dt * CAL_V[i] / CAL_BACK_V));
+    if (ok) ok = calFaceBack();                               // วิ่งเบี้ยวมา → หันกลับเข้าผนัง
+    if (ok) ok = calWait(400, nullptr, false);
   }
-  if (ok && speedTable[2] < 1) { ok = false; err = "distance did not change (HC-SR04? MIN/MAX_PWM?)"; }
+  if (ok && driftN == 0) { ok = false; err = "no gyro data while driving"; }
+  if (ok && spdOk < 3) err = "ok, speed partly unknown (HC-SR04 noisy while motors run)";
 
   float acc10 = 0, spdAcc10 = 0;
   if (ok) {
     driftDps = driftN ? yawSign * driftSum / driftN : 0;           // + = เบี้ยวไปทาง steer +
     steerOffset = constrain(-driftDps / turnPerSteer, -0.3f, 0.3f);
-    fwdAxis = fabs(ix[2]) >= fabs(iy[2]) ? 0 : 1;                  // แกนที่เร่งมากสุดตอนออกตัว = หน้ารถ
-    float s = fwdAxis == 0 ? ix[2] : iy[2];
+    float sx = ix[0] + ix[1] + ix[2], sy = iy[0] + iy[1] + iy[2];  // รวม 3 รอบ ลด noise
+    fwdAxis = fabs(sx) >= fabs(sy) ? 0 : 1;                        // แกนที่ความเร็วสะสมมากสุด = หน้ารถ
+    float s = fwdAxis == 0 ? sx : sy;
     fwdSign = s >= 0 ? 1 : -1;
+    calLog("CAL fwd axis: sum x=%.3f y=%.3f g*s -> %s%s", sx, sy, fwdSign > 0 ? "+" : "-", fwdAxis == 0 ? "x" : "y");
     acc10    = (fwdAxis == 0 ? lx[2] : ly[2]) * fwdSign;
     spdAcc10 = (fwdAxis == 0 ? ix[2] : iy[2]) * fwdSign * 981.0f;  // g·s → cm/s
     calibrated = true;
@@ -615,16 +878,56 @@ void runCalibration() {
 
   stopMotors();
   calibrating = false; calAbort = false;
-  mode = "stop"; lastCmdMs = millis(); holding = false;
+  mode = "stop"; lastCmdMs = millis(); holding = false; refValid = false;
   publishCalResult(ok, err, driftDps, acc10, spdAcc10);
   if (mqtt.connected()) publishStatus();
   horn(ok ? 80 : 700);
 }
 
+// ทดสอบล้อทีละข้างด้วย duty ตรงๆ (ไม่ผ่าน MIN/MAX/TRIM): หมุนล้อเดียว อีกล้อเบรก แล้วดู gyro ว่ารถหมุนกี่ dps
+// ใช้หา duty ที่ล้อเริ่มหมุน (ตั้ง MIN_PWM) และอัตราส่วนแรงซ้าย/ขวา (ตั้ง TRIM)
+void wheelDuty(int side, int duty) {        // side 0 = ซ้าย, 1 = ขวา ; เดินหน้า
+  int in1 = side == 0 ? PIN_IN1 : PIN_IN3, in2 = side == 0 ? PIN_IN2 : PIN_IN4;
+  int en = side == 0 ? PIN_ENA : PIN_ENB, ch = side == 0 ? CH_LEFT : CH_RIGHT;
+  bool inv = side == 0 ? INVERT_LEFT : INVERT_RIGHT;
+  digitalWrite(in1, inv ? LOW : HIGH); digitalWrite(in2, inv ? HIGH : LOW);
+  pwmWrite(en, ch, duty);
+}
+
+void runWheelTest() {
+  if (!mpuOk) { calLog("WHEEL: mpu not found"); return; }
+  calibrating = true; calAbort = false;
+  scanActive = false; servoWrite(90); stopMotors();
+  horn(80);
+  calWait(600, nullptr, false);
+  const int D[4] = {100, 150, 200, 255};
+  for (int i = 0; i < 4 && !calAbort; i++) {
+    float rate[2] = {0, 0};
+    for (int side = 0; side < 2 && !calAbort; side++) {
+      CalStats st;
+      stopMotors();
+      wheelDuty(side, D[i]);
+      calWait(150, nullptr, false);                               // ข้ามช่วงออกตัว
+      if (!calWait(600, &st, false)) break;
+      stopMotors();
+      rate[side] = st.n ? fabs(st.sumTurn / st.n) : 0;
+      calLog("WHEEL %s duty=%d -> %.1f dps", side == 0 ? "left " : "right", D[i], rate[side]);
+      calWait(400, nullptr, false);
+    }
+    if (rate[1] > 0.5f) calLog("WHEEL duty=%d left/right = %.2f", D[i], rate[0] / rate[1]);
+  }
+  stopMotors();
+  calibrating = false; calAbort = false;
+  mode = "stop"; lastCmdMs = millis(); holding = false; refValid = false;
+  horn(80);
+}
+
 void handleCalRequest() {
   String r = calRequest;
   calRequest = "";
-  if (r == "gyro") {
+  if (r == "wheels") {
+    runWheelTest();
+  } else if (r == "gyro") {
     stopMotors();
     calibrateGyroBias();
     publishCalResult(true, "gyro only", 0, 0, 0);
@@ -673,6 +976,25 @@ void motorTestLoop() {
   stopMotors(); delay(3000);
 }
 
+// ---- Safety task: แยกจาก loop() ------------------------------------------------------------
+// WiFiClient::write() ของ ESP32 core ค้างได้ถึง 10 s ตอน hotspot ค้าง (ทดสอบ 1 ธ.ค.: loop ค้าง 0.9 s และ 9.7 s
+// ระหว่างรถวิ่ง → มอเตอร์หมุนตามคำสั่งเดิม ไม่มี watchdog/เบรก → ชนผนัง, หมุน 180°)
+// task นี้ไม่แตะ network: ถ้า loop() ไม่เดินเกิน 150 ms → เบรกมอเตอร์ทันที
+void safetyTask(void*) {
+  bool stalled = false;
+  for (;;) {
+    uint32_t beat = loopBeatMs;
+    if (beat && !calibrating && millis() - beat > 150) {
+      if (!stalled) { stalled = true; stallStops++; uint8_t st = loopStage; if (st < 10) stallAt[st]++; }
+      digitalWrite(PIN_IN1, HIGH); digitalWrite(PIN_IN2, HIGH); pwmWrite(PIN_ENA, CH_LEFT, 255);
+      digitalWrite(PIN_IN3, HIGH); digitalWrite(PIN_IN4, HIGH); pwmWrite(PIN_ENB, CH_RIGHT, 255);
+    } else {
+      stalled = false;
+    }
+    vTaskDelay(pdMS_TO_TICKS(20));
+  }
+}
+
 void setup() {
   Serial.begin(115200);
   delay(1000);
@@ -693,8 +1015,16 @@ void setup() {
   while (WiFi.status() != WL_CONNECTED && millis() < 15000) { delay(300); Serial.print("."); }
   Serial.printf("\nIP: %s\n", WiFi.localIP().toString().c_str());
   MDNS.begin("gesture-car");
-  mqtt.setBufferSize(512);
-  mqtt.setKeepAlive(5);
+  // อัปเดต firmware ผ่าน WiFi: pio run -e ota -t upload  (รหัส iotcar)
+  ArduinoOTA.setHostname("gesture-car");
+  ArduinoOTA.setPassword("iotcar");
+  ArduinoOTA.setMdnsEnabled(false);
+  ArduinoOTA.onStart([]() { stopMotors(); });
+  ArduinoOTA.begin();
+  xTaskCreatePinnedToCore(safetyTask, "safety", 3072, nullptr, configMAX_PRIORITIES - 2, nullptr, 1);
+  mqtt.setBufferSize(1024);
+  mqtt.setKeepAlive(15);     // hotspot ของ iPhone หน่วง ping ตอนไม่มี traffic → 5 s หลุดบ่อย (ความปลอดภัยใช้ watchdog 300 ms แทน)
+  mqtt.setSocketTimeout(3);   // connect ไม่ติดก็ไม่ค้าง loop 15 s
   mqtt.setCallback(onMessage);
   lastCmdMs = millis();
 }
@@ -704,21 +1034,30 @@ void loop() {
   motorTestLoop();
   return;
 #endif
-  ensureConnected();
-  mqtt.loop();
+  loopBeatMs = millis();
+  uint32_t nowUs = micros();
+  if (loopPrevUs && nowUs - loopPrevUs > loopMaxUs) loopMaxUs = nowUs - loopPrevUs;
+  loopPrevUs = nowUs;
+  loopStage = 1; ArduinoOTA.handle();
+  loopStage = 2; ensureConnected();
+  loopStage = 3; mqtt.loop();
+  // network ค้างแล้วกลับมา: คำสั่งเก่าค้างในคิวเป็นชุด → อ่านให้หมดก่อน ใช้คำสั่งล่าสุด (ไม่ไล่ทำของเก่าทีละอัน)
+  for (int i = 0; i < 40 && net.available() > 0; i++) mqtt.loop();
+  loopStage = 0;
+  if (statusDirty && mqtt.connected()) publishStatus();
   hornUpdate();
   if (calRequest.length()) { handleCalRequest(); return; }
   uint32_t now = millis();
 
   if (now - lastMpuMs >= 10) {                       // 100 Hz สำหรับ heading hold + ท่าทางรถ
     lastMpuMs = now;
-    if (mpuRead()) updateOrientation();
+    loopStage = 4; if (mpuRead()) updateOrientation();
   }
-  if (alertDirty && mpuOk && mqtt.connected()) publishAlert();
+  loopStage = 5; if (alertDirty && mpuOk && mqtt.connected()) publishAlert();
 
   if (!scanActive && now - lastDistMs >= 60) {
     lastDistMs = now;
-    updateDistance();
+    loopStage = 6; updateDistance();
   }
 
   // โหมด scan
@@ -738,6 +1077,10 @@ void loop() {
   // watchdog
   float v = cmdV, steer = cmdSteer * STEER_GAIN;
   bool steering = fabs(cmdSteer) >= 0.05f;           // ดูจากค่าที่สั่งมา ไม่ใช่ค่าหลังคูณ gain
+  if (now - lastCmdMs > CMD_TIMEOUT_MS && mode != "stop" && fabs(cmdV) > 0.05f && !netWdTripped) {
+    netWdTripped = true;                              // ถูกสั่งให้วิ่งแต่คำสั่งถัดไปมาไม่ทัน
+    netWdTrips++;
+  }
   if (now - lastCmdMs > CMD_TIMEOUT_MS || mode == "stop") { v = 0; steer = 0; steering = false; }
   if (mode == "reverse" && v > 0) v = -v;
   v *= speedLimit;                                    // rotary encoder บน Pi
@@ -746,31 +1089,53 @@ void loop() {
   if (alertLevel >= 2) { v = 0; steer = 0; steering = false; }
 
   // auto-brake (เดินหน้าเท่านั้น) + แตรสั้นตอนเริ่มเบรก
-  bool shouldBrake = (v > 0 && distCm < BRAKE_CM);
+  // ระยะเบรกตามความเร็ว: 30+80v → v=0.3: 54, v=0.5: 70, v=1: 110 cm (ขับจริงด้วย TUI v สูงถึง 1.0 ยังชน) ; เบรกแล้วต้องห่างเกินอีก 8 cm ถึงปล่อย (กันกระตุก)
+  float brakeCm = BRAKE_CM + 10.0f + 80.0f * fabs(v) + (braking ? 8.0f : 0.0f);
+  bool shouldBrake = (v > 0 && distCm < brakeCm);
   if (shouldBrake) v = 0;
   if (shouldBrake != braking) {
     braking = shouldBrake;
     if (braking) horn(150);
-    if (mqtt.connected()) publishStatus();
+    loopStage = 7; if (mqtt.connected()) publishStatus();
   }
 
   // heading hold: steer = 0 → ใช้ gyro ดึงให้วิ่งตรง
-  bool straight = HEADING_HOLD && calibrated && mpuOk && !steering && fabs(v) > 0.1f;
+  bool gyroValid = mpuOk && now - mpuGoodMs < 60;   // gyro ต้องสดเท่านั้น ไม่งั้นปิด heading hold (วิ่งแบบ trim อย่างเดียว)
+  bool straight = HEADING_HOLD && calibrated && gyroValid && !steering && fabs(v) > 0.1f;
   if (straight) {
-    if (!holding) { holding = true; headingRef = heading; }
+    // เดินหน้า/ถอย/หยุด สลับกันโดยไม่เลี้ยว → ใช้ทิศเดิม รถกลับมาแนวเดิม ไม่เบี้ยวสะสมทีละรอบ
+    if (!holding) {
+      holding = true;
+      if (!refValid || now - lastStraightMs > 5000) headingRef = heading;
+      refValid = true;
+    }
+    lastStraightMs = now;
     float err = heading - headingRef;                 // + = หัวรถเบนไปทาง steer +
-    steerCorr = constrain(-(KP_YAW * gyroTurn + KI_YAW * err), -0.3f, 0.3f);
+    float tps = constrain(turnPerSteer, 60.0f, 400.0f);
+    float lim = HH_MAX_FRAC * fabs(v);
+    steerCorr = constrain(-(HH_KP * gyroTurn + HH_KI * err) / tps, -lim, lim);
+    if (fabs(err) > SPIN_GUARD_DEG) {                 // ไม่ควรเกิด: หยุดก่อน แล้วเริ่มทิศใหม่
+      spinStopUntil = now + 1000;
+      spinTrips++;
+      calLog("SPIN GUARD: heading off %.0f deg while driving straight (v=%.2f) -> stop", err, v);
+      refValid = false; holding = false; steerCorr = 0;
+    }
   } else {
     holding = false;
     steerCorr = 0;
+    if (steering || alertLevel >= 2 || !gyroValid) refValid = false;   // เลี้ยวเอง/รถเอียง/gyro หาย → ทิศใหม่
   }
-  float steerOut = steer + steerCorr + (calibrated && fabs(v) > 0.05f ? steerOffset : 0);
+  if (now < spinStopUntil) { v = 0; steer = 0; steerCorr = 0; }
+  // รถเบี้ยวเพราะล้อไม่เท่ากัน: ถอยหลังจะเบี้ยวกลับทิศ → offset ต้องกลับเครื่องหมายด้วย
+  float ff = (calibrated && fabs(v) > 0.05f) ? (v > 0 ? steerOffset : -steerOffset) : 0;
+  float steerOut = steer + steerCorr + ff;
 
   appliedV = v;
-  drive(v, steerOut);
+  loopStage = 8; drive(v, steerOut);
 
   if (mqtt.connected() && now - lastSensorsMs >= 200) {   // 5 Hz
     lastSensorsMs = now;
-    publishSensors();
+    loopStage = 9; publishSensors();
   }
+  loopStage = 0;
 }
