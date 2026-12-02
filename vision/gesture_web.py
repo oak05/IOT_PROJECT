@@ -28,6 +28,8 @@ PAGE_FILES = {
     "/style.css": "style.css",
     "/app.js": "app.js",
     "/simulator.js": "simulator.js",
+    "/motion.js": "motion.js",
+    "/drift.js": "drift.js",
     "/world.js": "world.js",
     "/orders.js": "orders.js",
     "/spill.js": "spill.js",

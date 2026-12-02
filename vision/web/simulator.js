@@ -1,62 +1,13 @@
 import { ChaseView } from "./chase-view.js";
 import { MENU, createOrders } from "./orders.js";
 import { createSpill } from "./spill.js";
-import { MAX_WHEEL_ANGLE, WHEELBASE, defaultTuning, targetSpeed, turnRate, wheelAngleLimit } from "./tuning.js";
-import { HALF_LENGTH, HALF_WIDTH, clamp, roadRect, sweepGap, touchesCar, worlds } from "./world.js";
+import { CarBody, vehicles, walkingSpace } from "./motion.js";
+import { HALF_LENGTH, clamp, roadRect, sweepGap, touchesCar, worlds } from "./world.js";
 
-const REAR_AXLE_OFFSET = 1.10;
-const REAR_TRACK = 1.76;
-const WHEEL_TURN_RATE = 95 * Math.PI / 180;
-const rearWheels = [
-  { x: -REAR_TRACK / 2, z: REAR_AXLE_OFFSET, radius: .36, width: .29 },
-  { x: REAR_TRACK / 2, z: REAR_AXLE_OFFSET, radius: .36, width: .29 },
-];
-const vehicles = {
-  tuktuk: [...rearWheels, { x: 0, z: -1.39, radius: .33, width: .24 }],
-  car: [...rearWheels, ...[-.915, .915].map((x) => ({
-    x, z: REAR_AXLE_OFFSET - WHEELBASE, radius: .36, width: .29, steers: true,
-  }))],
-};
-const COMMAND_TIMEOUT = 300;
 // The physics always advances in slices no longer than this, whatever the screen refresh rate.
 const PHYSICS_STEP = 1 / 120;
-// Easing off is quicker than speeding up: at least SLOW_GAIN, or this many times the acceleration.
-const SLOW_GAIN = 16;
-const SLOW_SHARE = 1.4;
-const SPEED_EASE = 8;
-// Seconds for the saleng's rear wheels to take up a full turn.
-const SPIN_TIME = .21;
-// A stop command brakes hard instead of freezing the car mid-frame.
-const STOP_BRAKE = 24;
-const STOP_SPIN_BRAKE = 14;
-// Automatic braking, like the distance sensor on the real car: slow down early enough to stop
-// short of whatever is ahead, braking no harder than ASSIST_BRAKE unless something appears suddenly.
-const ASSIST_BRAKE = 12;
-const EMERGENCY_BRAKE = 30;
-// The car looks at least this far ahead, and further when it needs more room to stop.
-const SENSOR_RANGE = 12;
-const SENSOR_RANGE_LIMIT = 45;
-const OBSTACLE_GAP = .6;
-const PEDESTRIAN_GAP = 1.4;
-const PEDESTRIAN_LANE = HALF_WIDTH + .35;
-const PEDESTRIAN_FORESIGHT = 1.6;
 const PEDESTRIAN_MARGIN = .15;
 const PEDESTRIAN_PATIENCE = 2;
-// Heading straight for a kerb, the car slows so it only nudges it. A glancing approach is left
-// alone up to KERB_GLANCE_SPEED, because the car just slides along the kerb.
-const KERB_TOUCH_SPEED = 1.5;
-const KERB_GLANCE_SPEED = 7;
-const KERB_RANGE = 5.5;
-const KERB_RANGE_LIMIT = 30;
-const KERB_STEP = .25;
-// Speed lost per second while pushing squarely into something, and while scraping along it.
-const WALL_DRAG = 8;
-const SCRAPE_DRAG = 1;
-// How sharply a car sliding along a surface is turned away from it, in radians per metre driven.
-const DEFLECT_CURVE = .45;
-const DEFLECT_LIMIT = 3.2;
-// A four-wheeled car pressed against something still swings its nose the way the wheels point.
-const PRESSED_SWING = .9;
 const MAX_PEDESTRIANS = 5;
 const PEDESTRIAN_SIZE = 0.58;
 // The hanging bags swing like short pendulums: pulled by cornering and braking, slow to settle.
@@ -70,6 +21,14 @@ const BAG_SIDE_PULL = 34;
 // A stop spills the curry only from above this share of the top speed: the usual command stays below it.
 const SPILL_SPEED_SHARE = .49;
 const DRIP_LIFE = .7;
+// The rear tyres mark the road and raise dust while the car slides wider than this angle (radians)
+// and faster than this speed (m/s). A mark is laid every SKID_SPACING metres and lasts SKID_LIFE seconds.
+const SKID_SLIP = .25;
+const SKID_SPEED = 5;
+const SKID_SPACING = .45;
+const SKID_LIFE = 8;
+const MAX_SKIDS = 320;
+const DUST_LIFE = .6;
 
 // Each map has its own look. Colours are [roof, rim, wall, shade] per building tone.
 const looks = {
@@ -331,25 +290,8 @@ function makePlan(world) {
   return canvas;
 }
 
-// Move toward a target at up to `rate` per second, easing off over the last stretch.
-function approach(value, target, rate, ease, step) {
-  const gap = target - value;
-  const reach = Math.max(Math.min(rate, Math.abs(gap) * ease), rate * .05) * step;
-  return Math.abs(gap) <= reach ? target : value + Math.sign(gap) * reach;
-}
-
 function pedestrianHeading({ axis }, direction) {
   return axis === "x" ? direction * Math.PI / 2 : direction > 0 ? Math.PI : 0;
-}
-
-// The strip of crossing a walker will cover in the next moment, so the car yields before they step out.
-function walkingSpace(person) {
-  const reach = person.direction * person.speed * PEDESTRIAN_FORESIGHT / 2;
-  const alongX = person.crossing.axis === "x";
-  return {
-    x: person.x + (alongX ? reach : 0), y: person.y + (alongX ? 0 : reach),
-    w: person.w + (alongX ? Math.abs(reach) * 2 : 0), h: person.h + (alongX ? 0 : Math.abs(reach) * 2),
-  };
 }
 
 function pedestrianPosition(crossing, offset) {
@@ -373,8 +315,10 @@ function vehicleSprite(pixels, palette) {
   return canvas;
 }
 
-export class DrivingSimulator {
+// The car on the page: the body from motion.js, with the map, the orders and the two views around it.
+export class DrivingSimulator extends CarBody {
   constructor(canvas, mapCanvas, onChange) {
+    super();
     this.canvas = canvas;
     this.onChange = onChange;
     // Set by the page: called with the receipt of each delivery, and with the cause of each spill.
@@ -410,7 +354,6 @@ export class DrivingSimulator {
       });
     }
     this.orders = createOrders({ dropPoints: world.dropPoints, menu: MENU });
-    this.tuning ??= defaultTuning();
     this.reset();
   }
 
@@ -434,23 +377,15 @@ export class DrivingSimulator {
   }
 
   setVehicle(vehicle) {
-    this.vehicleType = vehicle;
-    this.turnTarget = null;
-    this.wheelRotations = vehicles[vehicle].map(() => 0);
-    this.speed = 0;
-    this.spin = 0;
-    this.wheelAngle = 0;
-    this.yawRate = 0;
-    this.groundSpeed = 0;
-    this.pressed = 0;
-    this.touching = false;
-    this.impact = 0;
-    this.input = { speed: 0, steer: 0, time: 0 };
+    super.setVehicle(vehicle);
     Object.assign(this, { shownSpeed: 0, viewSpeed: 0, surge: 0, pitch: 0, lean: 0, shake: 0, brakeLight: false });
     // Swing of the hanging bags to the side and to the front, in radians, with their turn rates.
     this.bags = { side: 0, fore: 0, sideRate: 0, foreRate: 0 };
     this.drips = [];
-    this.state = "";
+    // Tyre marks on the road and dust in the air, left by a slide. They are only for show.
+    this.skids = [];
+    this.dust = [];
+    this.skidGap = SKID_SPACING;
     this.dirty = true;
   }
 
@@ -459,20 +394,6 @@ export class DrivingSimulator {
     this.tuning = tuning;
     if (!tuning.pedestrians && this.pedestrians.length) this.pedestrians = [];
     this.dirty = true;
-  }
-
-  setControl(speed, steer) {
-    this.input = { speed, steer, time: performance.now() };
-  }
-
-  startTurnAround() {
-    if (this.vehicleType !== "tuktuk" || this.turnTarget !== null) return;
-    this.turnTarget = this.heading + Math.PI;
-    this.setControl(0, 0);
-  }
-
-  cancelTurnAround() {
-    this.turnTarget = null;
   }
 
   // What the ESP32 would report: clear distance straight ahead (front ultrasonic, 4 m range) before the
@@ -504,204 +425,6 @@ export class DrivingSimulator {
     this.canvas.height = Math.round(this.canvas.width * height / width);
     if (this.context) this.context.imageSmoothingEnabled = false;
     this.dirty = true;
-  }
-
-  // Fastest the car may travel in `travel` direction (1 forward, -1 reverse) given what lies ahead,
-  // and which automatic brake set that limit.
-  lookAhead(travel) {
-    const { obstacles, isRoad, nearestRoad } = this.world;
-    const dirX = Math.sin(this.heading) * travel;
-    const dirY = -Math.cos(this.heading) * travel;
-    let cap = Infinity;
-    let reason = "";
-    const brakeFor = (gap, margin, why) => {
-      const allowed = Math.sqrt(2 * ASSIST_BRAKE * Math.max(0, gap - margin));
-      if (allowed < cap) {
-        cap = allowed;
-        reason = why;
-      }
-    };
-    const pace = Math.abs(this.speed);
-    // Room to stop from this speed at the gentle rate.
-    const stoppingRoom = pace * pace / (2 * ASSIST_BRAKE);
-    const sensorRange = clamp(stoppingRoom + 2, SENSOR_RANGE, SENSOR_RANGE_LIMIT);
-    for (const obstacle of obstacles) {
-      if (Math.abs(obstacle.x - this.x) > sensorRange || Math.abs(obstacle.y - this.y) > sensorRange) continue;
-      brakeFor(sweepGap(obstacle, this.x, this.y, dirX, dirY), OBSTACLE_GAP, "braking");
-    }
-    for (const person of this.pedestrians) {
-      // Only people beyond the bumper count. Someone beside the car is left to walk on.
-      if ((person.x - this.x) * dirX + (person.y - this.y) * dirY <= HALF_LENGTH) continue;
-      brakeFor(sweepGap(walkingSpace(person), this.x, this.y, dirX, dirY, PEDESTRIAN_LANE), PEDESTRIAN_GAP, "pedestrian");
-    }
-
-    // Braking for the edge of the road can be switched off: the car then slides along the kerb.
-    if (!this.tuning.kerbBrake) return { cap, reason };
-    // Follow the curve the car is on and find where its leading edge would leave the road.
-    const kerbRange = clamp(stoppingRoom, KERB_RANGE, KERB_RANGE_LIMIT);
-    const curve = pace > .8 ? clamp(this.yawRate / pace, -.6, .6) : 0;
-    let heading = this.heading;
-    let x = this.x;
-    let y = this.y;
-    for (let gap = 0; gap <= kerbRange; gap += KERB_STEP) {
-      const fx = Math.sin(heading) * travel;
-      const fy = -Math.cos(heading) * travel;
-      for (const side of [-1, 0, 1]) {
-        const px = x + fx * (HALF_LENGTH - .05) - fy * side * (HALF_WIDTH - .12);
-        const py = y + fy * (HALF_LENGTH - .05) + fx * side * (HALF_WIDTH - .12);
-        if (isRoad(px, py)) continue;
-        const beyondX = px + fx * .3;
-        const beyondY = py + fy * .3;
-        const [roadX, roadY, depth] = nearestRoad(beyondX, beyondY);
-        // 1 when driving straight at the kerb, near 0 when running alongside it.
-        const facing = depth ? -(fx * (roadX - beyondX) + fy * (roadY - beyondY)) / depth : 0;
-        const square = clamp((facing - .7) / .25, 0, 1);
-        const touch = KERB_GLANCE_SPEED + (KERB_TOUCH_SPEED - KERB_GLANCE_SPEED) * square * square * (3 - 2 * square);
-        const allowed = Math.sqrt(touch ** 2 + 2 * ASSIST_BRAKE * gap);
-        return allowed < cap ? { cap: allowed, reason: "" } : { cap, reason };
-      }
-      heading += curve * KERB_STEP;
-      x += fx * KERB_STEP;
-      y += fy * KERB_STEP;
-    }
-    return { cap, reason };
-  }
-
-  advance(now, step) {
-    if (!(step > 0)) return;
-    const { obstacles, settle } = this.world;
-    const { speed: throttle, steer, time } = this.input;
-    const expired = now - time > COMMAND_TIMEOUT;
-    const live = !expired;
-    const frontSteering = this.vehicleType === "car";
-    const turningAround = this.turnTarget !== null;
-    const pivoting = turningAround && this.speed === 0;
-    const remainingTurn = turningAround ? this.turnTarget - this.heading : 0;
-    let steering = live ? clamp(steer, -1, 1) : 0;
-    if (turningAround) steering = pivoting ? clamp(Math.sqrt(Math.max(0, remainingTurn)), .12, .85) : 0;
-    const drive = live && !turningAround ? throttle : 0;
-    let state = expired && !turningAround && (throttle || steer) ? "timeout" : "";
-    const tuning = this.tuning;
-    if (frontSteering) {
-      // The faster the car rolls, the less its front wheels may turn.
-      const widest = wheelAngleLimit(this.speed, tuning);
-      this.wheelAngle = clamp(approach(this.wheelAngle, drive ? steering * widest : 0, WHEEL_TURN_RATE, 12, step), -widest, widest);
-    }
-
-    const target = targetSpeed({ v: drive, steer: steering, vehicle: this.vehicleType }, tuning);
-    const stopping = !drive && (frontSteering || !steering);
-    const travel = Math.abs(this.speed) > .3 ? Math.sign(this.speed) : Math.sign(target) || Math.sign(this.speed);
-    const { cap, reason } = travel ? this.lookAhead(travel) : { cap: Infinity, reason: "" };
-    let wanted = target;
-    if (wanted * travel > 0 && Math.abs(wanted) > cap) {
-      wanted = travel * cap;
-      if (Math.abs(target) - cap > .5) state ||= reason;
-    }
-    if (stopping) {
-      this.speed = approach(this.speed, 0, STOP_BRAKE, 1e3, step);
-    } else {
-      const slowing = Math.abs(wanted) < Math.abs(this.speed) || wanted * this.speed < 0;
-      const gain = slowing ? Math.max(SLOW_GAIN, tuning.acceleration * SLOW_SHARE) : tuning.acceleration;
-      this.speed = approach(this.speed, wanted, gain, SPEED_EASE, step);
-    }
-    if (this.speed * travel > cap) {
-      this.speed = travel * Math.max(cap, Math.abs(this.speed) - EMERGENCY_BRAKE * step);
-    }
-    if (!frontSteering) {
-      // Two driven wheels: their mean is the forward speed and their difference the turn,
-      // so the saleng follows a curve whenever a command carries both.
-      const fullSpin = turnRate(this.speed, tuning) * REAR_TRACK / 2;
-      this.spin = approach(this.spin, steering * fullSpin, stopping ? STOP_SPIN_BRAKE : fullSpin / SPIN_TIME, 14, step);
-      if (turningAround) this.spin = Math.min(this.spin, remainingTurn * REAR_TRACK / (2 * step));
-    }
-    if (!this.speed && !this.spin) {
-      Object.assign(this, { yawRate: 0, groundSpeed: 0, pressed: 0, touching: false });
-      this.state = state;
-      return;
-    }
-
-    const yawRate = frontSteering ? this.speed * Math.tan(this.wheelAngle) / WHEELBASE : 2 * this.spin / REAR_TRACK;
-    const travelled = this.speed * step;
-    const turn = yawRate * step;
-    const motionHeading = this.heading + turn / 2;
-    const heading = this.heading + turn;
-    // Integrate at the rear axle, then move the collision box with the vehicle center.
-    const x = this.x + Math.sin(motionHeading) * travelled
-      + (Math.sin(heading) - Math.sin(this.heading)) * REAR_AXLE_OFFSET;
-    const y = this.y - Math.cos(motionHeading) * travelled
-      - (Math.cos(heading) - Math.cos(this.heading)) * REAR_AXLE_OFFSET;
-
-    // Nothing stops the car dead: an overlap pushes it back out, and a car that clips something at an
-    // angle is turned away from it, so it slides along kerbs and can always turn or reverse away.
-    const solids = [...obstacles, ...this.pedestrians];
-    // Squeezed into a gap, the whole move may not fit. Then drive without turning, or turn without driving.
-    const straight = [this.x + Math.sin(this.heading) * travelled, this.y - Math.cos(this.heading) * travelled, this.heading];
-    const onTheSpot = [this.x + (Math.sin(heading) - Math.sin(this.heading)) * REAR_AXLE_OFFSET,
-      this.y - (Math.cos(heading) - Math.cos(this.heading)) * REAR_AXLE_OFFSET, heading];
-    let free;
-    let pose;
-    for (const [tryX, tryY, tryHeading] of [[x, y, heading], ...(travelled && turn ? [straight, onTheSpot] : [])]) {
-      free = settle(tryX, tryY, tryHeading, solids);
-      pose = { x: free.x, y: free.y, heading: tryHeading };
-      if (!free.wedged) break;
-    }
-    if (pivoting && free.kind) {
-      // Keep the pivot clear of the kerb, vehicles and pedestrians.
-      this.cancelTurnAround();
-      Object.assign(this, { spin: 0, yawRate: 0, groundSpeed: 0, state: free.kind });
-      return;
-    }
-    if (free.wedged) {
-      if (turningAround) this.cancelTurnAround();
-      // No room at all, such as turning on the spot in a gap narrower than the car is long.
-      Object.assign(pose, { x: this.x, y: this.y, heading: this.heading });
-      this.speed = 0;
-      this.spin = 0;
-      state ||= free.kind;
-    } else if (free.kind && this.speed) {
-      const direction = Math.sign(this.speed);
-      const fx = Math.sin(pose.heading);
-      const fy = -Math.cos(pose.heading);
-      const undone = -(free.pushX * fx + free.pushY * fy) * direction;
-      const share = clamp(undone / Math.abs(travelled), 0, 1);
-      if (!this.touching) this.impact = Math.max(this.impact, Math.abs(this.speed) * Math.sqrt(share));
-      if (undone > 0 && free.kind !== "pedestrian") {
-        // Positive when the surface is to the car's left, so the nose swings right, and the other way round.
-        const sideOn = -fy * free.nx + fx * free.ny;
-        const before = pose.heading;
-        pose.heading += direction * sideOn * Math.min(DEFLECT_LIMIT, DEFLECT_CURVE * Math.abs(this.speed)) * step;
-        if (frontSteering) pose.heading += direction * this.wheelAngle / MAX_WHEEL_ANGLE * PRESSED_SWING * share * step;
-        const turned = settle(pose.x, pose.y, pose.heading, solids);
-        if (turned.wedged) pose.heading = before;
-        else Object.assign(pose, { x: turned.x, y: turned.y });
-      }
-      this.speed *= Math.exp(-(WALL_DRAG * share + SCRAPE_DRAG) * step);
-      this.pressed = share > .25 ? this.pressed + step : 0;
-      if (this.pressed > .3) state ||= free.kind;
-    } else {
-      this.pressed = 0;
-    }
-    this.touching = Boolean(free.kind);
-
-    const covered = Math.hypot(pose.x - this.x, pose.y - this.y);
-    this.groundSpeed = covered / step;
-    this.yawRate = yawRate;
-    this.x = pose.x;
-    this.y = pose.y;
-    this.heading = pose.heading;
-    this.distance += covered;
-    const rearDifference = yawRate * REAR_TRACK / 2;
-    vehicles[this.vehicleType].forEach(({ radius, steers }, index) => {
-      const wheelSpeed = index === 0 ? this.speed + rearDifference : index === 1 ? this.speed - rearDifference
-        : steers ? this.speed / Math.cos(this.wheelAngle) : this.speed;
-      this.wheelRotations[index] = (this.wheelRotations[index] - wheelSpeed * step / radius)
-        % (2 * Math.PI);
-    });
-    this.state = state;
-    if (this.turnTarget !== null && this.heading >= this.turnTarget - 1e-7) {
-      this.cancelTurnAround();
-      this.spin = 0;
-    }
   }
 
   addPedestrian() {
@@ -768,6 +491,7 @@ export class DrivingSimulator {
     const pace = Math.abs(this.viewSpeed);
     const slowingRate = -acceleration * Math.sign(this.viewSpeed);
     this.swingBags(elapsed, acceleration);
+    this.markSlide(elapsed);
     const cause = this.spill.update({
       now: this.clock, impact: this.impact, deceleration: slowingRate, speed: pace,
       brakeSpeed: this.tuning.topSpeed / 3.6 * SPILL_SPEED_SHARE,
@@ -779,16 +503,18 @@ export class DrivingSimulator {
     this.viewSpeed = this.speed;
     this.surge += (acceleration - this.surge) * blend(10);
     this.pitch += (clamp(this.surge * .003, -.05, .035) - this.pitch) * blend(9);
-    this.lean += (clamp(this.speed * this.yawRate * .0075, -.07, .07) - this.lean) * blend(7);
+    this.lean += (clamp(this.speed * this.courseRate * .0075, -.07, .07) - this.lean) * blend(7);
     this.shownSpeed += (this.groundSpeed - this.shownSpeed) * blend(12);
     this.shake = Math.max(this.shake * Math.exp(-elapsed * 6), Math.min(1, this.impact / 7));
     this.impact = 0;
     for (const value of ["pitch", "lean", "shake", "surge", "shownSpeed"]) {
       if (Math.abs(this[value]) < .002) this[value] = 0;
     }
-    const slowing = this.surge * Math.sign(this.speed) < -3;
+    // Speed scrubbed off by a slide is not the brake.
+    const slowing = this.surge * Math.sign(this.speed) < -3 && !this.scrubbing;
     this.brakeLight = slowing || ["braking", "pedestrian", "curb", "bump"].includes(this.state);
-    const offset = this.heading - this.cameraHeading;
+    // The camera looks the way the car travels, so a sliding car is seen turned across the road.
+    const offset = this.heading - this.slip - this.cameraHeading;
     this.cameraHeading += Math.abs(offset) < .001 ? offset : offset * blend(6.5);
   }
 
@@ -796,7 +522,7 @@ export class DrivingSimulator {
   // and a hit gives them a kick; then they swing until they settle.
   swingBags(elapsed, acceleration) {
     const bags = this.bags;
-    const sideways = this.speed * this.yawRate;
+    const sideways = this.speed * this.courseRate;
     const targets = { side: -Math.atan(sideways / BAG_SIDE_PULL), fore: Math.atan(-acceleration * Math.sign(this.speed || 1) / GRAVITY) };
     if (this.impact > 1) {
       bags.foreRate += this.impact * 1.1 * Math.sign(this.speed || 1);
@@ -823,6 +549,44 @@ export class DrivingSimulator {
       drip.life -= elapsed;
     }
     this.drips = this.drips.filter((drip) => drip.life > 0 && drip.y > 0);
+  }
+
+  // A car in a slide leaves two dark lines from its rear tyres, and each new stretch throws up a
+  // puff of dust that drifts off and thins out.
+  markSlide(elapsed) {
+    for (const mark of this.skids) mark.worn += elapsed / SKID_LIFE;
+    for (const puff of this.dust) {
+      puff.worn += elapsed / DUST_LIFE;
+      puff.x += puff.vx * elapsed;
+      puff.y += puff.vy * elapsed;
+      puff.z += puff.vz * elapsed;
+      puff.vy *= Math.exp(-elapsed * 2.2);
+    }
+    this.skids = this.skids.filter((mark) => mark.worn < 1).slice(-MAX_SKIDS);
+    this.dust = this.dust.filter((puff) => puff.worn < 1);
+    if (Math.abs(this.slip) < SKID_SLIP || Math.abs(this.speed) < SKID_SPEED) {
+      // The next slide starts its marks at once.
+      this.skidGap = SKID_SPACING;
+      return;
+    }
+    this.skidGap += this.groundSpeed * elapsed;
+    if (this.skidGap < SKID_SPACING) return;
+    this.skidGap = 0;
+    const sin = Math.sin(this.heading);
+    const cos = Math.cos(this.heading);
+    const course = this.heading - this.slip;
+    // One puff for each new stretch, from the two tyres in turn.
+    this.dustSide = 1 - (this.dustSide ?? 0);
+    vehicles[this.vehicleType].slice(0, 2).forEach((wheel, side) => {
+      const x = this.x + wheel.x * cos - wheel.z * sin;
+      const y = this.y + wheel.x * sin + wheel.z * cos;
+      this.skids.push({ x, y, heading: course, worn: 0 });
+      if (side !== this.dustSide) return;
+      this.dust.push({
+        x, y: .1, z: y, worn: 0, turn: Math.random() * 6.28,
+        vx: (Math.random() - .5) * 1.6, vy: .8 + Math.random() * 1, vz: (Math.random() - .5) * 1.6,
+      });
+    });
   }
 
   // Drops of curry fly out behind the car. They are only for show.
@@ -929,7 +693,7 @@ export class DrivingSimulator {
         pace: Math.min(1, this.shownSpeed / (this.tuning.topSpeed / 3.6 * .6)),
         pedestrians: this.pedestrians,
         spaceTheme: this.spaceTheme,
-        bags: this.bags, drips: this.drips, dropPoint: this.orders.current.point,
+        bags: this.bags, drips: this.drips, skids: this.skids, dust: this.dust, dropPoint: this.orders.current.point,
       });
       this.drawMap(this.mapCanvas, this.mapContext, true);
     } else {

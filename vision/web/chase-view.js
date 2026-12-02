@@ -517,6 +517,22 @@ function dripMesh(curry) {
   return mesh;
 }
 
+// A stretch of tyre mark on the road, lying along the way the car slid. Three of them, from fresh to
+// nearly worn away: nothing in this view is see-through, so a mark fades by growing thinner and paler.
+const skidTones = [[.26, "#1b1c26"], [.20, "#272833"], [.12, "#33333f"]];
+function skidMesh([width, color]) {
+  const mesh = [];
+  slab(mesh, -width / 2, -.26, width, .52, .02, color);
+  return mesh;
+}
+
+// A puff of dust thrown up by a sliding tyre, large when new and small as it thins out.
+function dustMesh(size) {
+  const mesh = [];
+  block(mesh, -size / 2, -size / 2, -size / 2, size, size, size, ["#a4958f", "#877a79", "#6f6569"]);
+  return mesh;
+}
+
 // The marker over the drop point: a ring on the road and a pin floating above it, tall enough to
 // show over the roofs.
 function ringMesh() {
@@ -724,6 +740,8 @@ export class ChaseView {
       .map((stride) => upload(gl, pedestrianMesh(outfit, stride))));
     this.bags = curries.map((curry) => upload(gl, bagMesh(curry)));
     this.dripMeshes = curries.map((curry) => upload(gl, dripMesh(curry)));
+    this.skidMeshes = skidTones.map((tone) => upload(gl, skidMesh(tone)));
+    this.dustMeshes = [.17, .12, .07].map((size) => upload(gl, dustMesh(size)));
     this.ring = upload(gl, ringMesh());
     this.pin = upload(gl, pinMesh());
     this.headlight = upload(gl, headlightMesh());
@@ -773,7 +791,7 @@ export class ChaseView {
   draw({
     x, z, heading, vehicleType, cameraHeading, wheelAngle, wheelRotations, braking, pedestrians, spaceTheme,
     pitch: bodyPitch = 0, lean = 0, shake = 0, pace = 0, time = 0,
-    bags = { side: 0, fore: 0 }, drips = [], dropPoint = null,
+    bags = { side: 0, fore: 0 }, drips = [], skids = [], dust = [], dropPoint = null,
   }) {
     const gl = this.gl;
     const width = this.canvas.width;
@@ -822,6 +840,10 @@ export class ChaseView {
       this.drawMesh(this.sign, true);
       gl.bindTexture(gl.TEXTURE_2D, this.surface);
     }
+    // `worn` runs from 0 for a fresh tyre mark or puff of dust to 1 for one about to go.
+    for (const mark of skids) {
+      this.drawMesh(this.skidMeshes[Math.min(2, Math.floor(mark.worn * 3))], false, { x: mark.x, z: mark.y, heading: mark.heading });
+    }
     for (const person of pedestrians) {
       const phase = Math.floor(person.walked / .23) % 4;
       this.drawMesh(this.pedestrians[person.outfit][phase], false,
@@ -863,6 +885,9 @@ export class ChaseView {
       });
     }
     for (const drip of drips) this.drawMesh(this.dripMeshes[drip.tone], false, { x: drip.x, y: drip.y, z: drip.z, heading: time * 9 });
+    for (const puff of dust) {
+      this.drawMesh(this.dustMeshes[Math.min(2, Math.floor(puff.worn * 3))], false, { x: puff.x, y: puff.y, z: puff.z, heading: puff.turn });
+    }
 
     if (dropPoint) {
       this.drawMesh(this.ring, false, { x: dropPoint.x, z: dropPoint.y, heading: time * .8 });

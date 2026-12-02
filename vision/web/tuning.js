@@ -12,6 +12,8 @@ export const settings = {
   steering: { default: 100, min: 60, max: 160, step: 10 },
   // Percentage of its speed the car gives up at full steer.
   turnSlow: { default: 0, min: 0, max: 60, step: 5 },
+  // How well the tyres hold in a turn, as a percentage. At 100 the car never slides. See drift.js.
+  grip: { default: 50, min: 10, max: 100, step: 5 },
   // Slow down by itself before the edge of the road.
   kerbBrake: { default: false },
   // People walk across at the crossings.

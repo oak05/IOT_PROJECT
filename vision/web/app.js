@@ -659,6 +659,7 @@ const tuningText = {
   acceleration: (value) => `0–100 ใน ${(100 / 3.6 / value).toFixed(1)} วิ`,
   steering: (value) => value + "%",
   turnSlow: (value) => value ? value + "%" : "ไม่ชะลอ",
+  grip: (value) => value < 100 ? value + "%" : "ไม่ไถล",
 };
 
 function showTuning(tuning) {

@@ -9,13 +9,23 @@ const kmh = (value) => value / 3.6;
 
 test("nothing stored yet gives the defaults", () => {
   assert.deepEqual(readTuning(null), {
-    topSpeed: 150, acceleration: 14, steering: 100, turnSlow: 0, kerbBrake: false, pedestrians: true,
+    topSpeed: 150, acceleration: 14, steering: 100, turnSlow: 0, grip: 50, kerbBrake: false, pedestrians: true,
   });
 });
 
 test("stored settings come back as they were saved", () => {
-  const saved = { topSpeed: 220, acceleration: 20, steering: 130, turnSlow: 30, kerbBrake: true, pedestrians: false };
+  const saved = { topSpeed: 220, acceleration: 20, steering: 130, turnSlow: 30, grip: 85, kerbBrake: true, pedestrians: false };
   assert.deepEqual(readTuning(JSON.stringify(saved)), saved);
+});
+
+test("settings saved before the tyres could slide come back with the usual grip", () => {
+  const saved = { topSpeed: 220, acceleration: 20, steering: 130, turnSlow: 30, kerbBrake: true, pedestrians: false };
+  assert.deepEqual(readTuning(JSON.stringify(saved)), { ...saved, grip: 50 });
+});
+
+test("grip stays between the slipperiest tyres and full grip", () => {
+  assert.equal(readTuning(JSON.stringify({ grip: 0 })).grip, 10);
+  assert.equal(readTuning(JSON.stringify({ grip: 400 })).grip, 100);
 });
 
 test("text that is not JSON, or JSON that is not an object, gives the defaults", () => {
@@ -104,7 +114,8 @@ test("at 40 km/h the full-steer turning circle is 6 m across its radius, and at 
   near(radius(60), 6.41, .01);
 });
 
-test("at 100 km/h a car in the middle of the narrowest road still makes a right-angle turn into the middle of the next", () => {
+// This is the steering alone. Whether the tyres hold the car on that circle is tested in motion.test.js.
+test("at 100 km/h the steering still turns a car in the middle of the narrowest road tightly enough for a right-angle turn into the middle of the next", () => {
   // Campus roads are 5.5 m to each side and the car is about 1 m to each side. The widest arc that
   // stays on the road from centre line to centre line has a radius of 4.5 / (1 - sin 45) = 15.4 m.
   const radius = kmh(100) / turnRate(kmh(100), defaultTuning());
