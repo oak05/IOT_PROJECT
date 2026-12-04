@@ -1,5 +1,7 @@
 // Gesture Car firmware — ESP32-S3-N16R8 (PlatformIO, Arduino framework)
 // Topics:  sub car/cmd    {"seq":1,"mode":"drive|stop|reverse|scan","v":0.6,"steer":-0.3}
+//                         {"seq":1,"mode":"maneuver","name":"uturn|square|eight","v":0,"steer":0}
+//                           → รถทำท่าเองด้วย gyro ตราบที่ยังได้ cmd นี้ต่อเนื่อง (heartbeat) ; เปลี่ยน mode = ยกเลิก
 //          sub car/horn   {"ms":250}                 → บีบแตร (TMB12A05) ms มิลลิวินาที
 //          sub car/calib  {"run":"full|gyro|reset|abort"}
 //          sub car/limit  {"scale":0.5}  (retain)     → จำกัดความเร็ว 0–1 จาก rotary encoder บน Pi
@@ -10,7 +12,8 @@
 //                                   "rx_gap_ms","wd_trips","loop_max_ms","rssi"}  ← วินิจฉัย/ความปลอดภัย
 //          pub car/sensors (scan)  {"scan_angle":45,"dist_cm":80.1,"mode":"scan"}
 //          pub car/alert  (retain) {"level":0|1|2,"type":"ok|tilt|danger|flipped|crash","orient",...}
-//          pub car/status (retain) {"state":"online","brake":0,"cal":1}   Last Will = {"state":"offline"}
+//          pub car/status (retain) {"state":"online","brake":0,"cal":1,"paused":0,"man":"running|done|aborted|blocked|timeout|paused:<name>"}
+//                                   Last Will = {"state":"offline"}
 //          pub car/calib_result (retain)  ผล calibration (steer + speed)
 
 #include <Arduino.h>
@@ -50,7 +53,11 @@ const bool  HEADING_HOLD = true;   // ใช้ gyro ช่วยให้วิ
 const float HH_KP = 1.5f;          // steer = HH_KP * (deg/s ที่เบี้ยว) / turnPerSteer   (≈0.008 ที่ 180 dps/steer)
 const float HH_KI = 4.0f;          // steer = HH_KI * (deg ที่หัวเบน)   / turnPerSteer   (≈0.022)
 const float HH_MAX_FRAC = 0.6f;    // ค่าแก้ไม่เกิน 60% ของ |v| → ล้อไม่มีวันหมุนกลับทาง รถไม่หมุนอยู่กับที่
-const float SPIN_GUARD_DEG = 45;   // วิ่งตรงอยู่แต่หัวเบนเกินนี้ = ผิดปกติ → หยุดรถ 1 s
+const float SPIN_GUARD_DEG = 45;
+// เลี้ยว: gyro คุมอัตราหมุน → |steer| = 1 เลี้ยว MAX_TURN_DPS (ไม่ขึ้นกับแบต/พื้น)
+const float MAX_TURN_DPS = 9.0f;   // deg/s ที่ steer เต็ม
+const float PIVOT_EFFORT = 0.30f;  // เลี้ยวอยู่กับที่: แรงต่อจังหวะ สองล้อสวนกัน (ล้อเดียวที่ 0.3 ไม่ขยับ) มอเตอร์หมุนช้ากว่า ~40 dps ไม่ได้ → หมุนเป็นจังหวะ
+const float PIVOT_DEADBAND = 1.5f; // deg: หัวรถตามทิศเป้าทันแล้ว → หยุดรอ   // วิ่งตรงอยู่แต่หัวเบนเกินนี้ = ผิดปกติ → หยุดรถ 1 s
 const uint32_t HORN_MAX_MS = 2000;
 
 // แจ้งเตือนท่าทางรถ (MPU6050)
@@ -114,6 +121,9 @@ String   mode = "stop";
 float    cmdV = 0, cmdSteer = 0;
 float    appliedV = 0;                 // v ที่ส่งเข้ามอเตอร์จริง (หลัง watchdog/brake/limit)
 float    speedLimit = 1.0;             // จาก car/limit (rotary encoder บน Pi)
+// กดปุ่ม encoder บน Pi = หยุดชั่วคราว (car/limit scale 0 ; ตอนวิ่งต่ำสุด 10%) → ห้ามรถขยับทุกอย่าง:
+// ขับ, เลี้ยว/หมุนอยู่กับที่, ท่าอัตโนมัติ, scan, calibrate ที่ต้องขยับ (แตรยังใช้ได้)
+inline bool carPaused() { return speedLimit < 0.05f; }
 uint32_t lastCmdMs = 0;
 bool     braking = false;
 
@@ -139,15 +149,23 @@ volatile uint32_t stallStops = 0;      // สะสม: safetyTask เบรก�
 volatile uint8_t  loopStage = 0;       // loop() ทำส่วนไหนอยู่ (ดูว่าค้างที่ไหน)
 volatile uint16_t stallAt[10] = {0};   // 1 OTA 2 connect 3 mqtt-rx/ack 4 mpu 5 alert 6 dist 7 status 8 drive 9 sensors-pub
 bool statusDirty = false;
+String cmdManName = "";                // car/cmd mode "maneuver": ท่าที่สั่ง
+String manStatus = "";                 // รายงานใน car/status "man"
 float    axG = 0, ayG = 0, azG = 1, gzRaw = 0;   // g, deg/s
 float    axF = 0, ayF = 0, azF = 1;              // accel กรองแล้ว (low-pass) ใช้หาท่าทางรถ
 float    ax0 = 0, ay0 = 0, az0 = 1;              // accel ตอนนิ่งตอนบูต = ทิศ "ขึ้น" ของรถ (ติด MPU ด้านไหนก็ได้)
 float    gzBias = 0;
+// gyro 3 แกน: หมุนรอบแกนแนวดิ่งจริง = ฉายลงทิศ "ขึ้น" ตอนบูต (ไม่ขึ้นกับมุมติด MPU)
+float    gxAxis = 0, gyAxis = 0, gzAxis = 0, gxBias = 0, gyBias = 0, gzAxisBias = 0;
 float    gyroTurn = 0;                           // deg/s, + = หมุนไปทางเดียวกับ steer +
 float    heading = 0;                            // deg (integrate)
 uint32_t lastGyroUs = 0, lastMpuMs = 0;
 float    tiltDeg = 0, pitchDeg = 0, rollDeg = 0;
 uint32_t crashUntilMs = 0;
+uint8_t  crashFrames = 0;               // เฟรมกระแทกติดกัน (1 เฟรมเดี่ยวๆ = สัญญาณรบกวนจากมอเตอร์)
+uint32_t dangerSinceMs = 0;             // เริ่มเห็นอาการระดับ 2 เมื่อไหร่ (ต้องค้าง ≥ DANGER_HOLD_MS ถึงล็อก)
+const uint32_t DANGER_HOLD_MS = 300;        // รถจอดอยู่
+const uint32_t DANGER_HOLD_MOVING_MS = 800; // มอเตอร์หมุน: accel สั่น/เพี้ยนนานกว่า ; คว่ำจริงค้างตลอดอยู่แล้ว
 
 // orientation alert
 enum Orient { O_FLAT, O_NOSE_UP, O_NOSE_DOWN, O_TILT_LEFT, O_TILT_RIGHT, O_ON_SIDE, O_FLIPPED, O_UNKNOWN };
@@ -173,7 +191,11 @@ String   calRequest = "";
 
 // heading hold
 bool     holding = false;
-bool     refValid = false;          // ทิศอ้างอิงยังใช้ได้ (ยังไม่ได้เลี้ยวตั้งแต่วิ่งตรงครั้งก่อน)
+bool     refValid = false;
+bool     turnActive = false;        // กำลังเลี้ยวแบบคุมอัตราด้วย gyro
+float    pivotBoost = 0;            // แรงที่เพิ่มเองเมื่อสั่งหมุนอยู่กับที่แล้วล้อไม่ขยับ (แบตอ่อน/พื้นฝืด)
+uint32_t pivotBoostMs = 0;
+uint32_t turnPrevUs = 0;          // ทิศอ้างอิงยังใช้ได้ (ยังไม่ได้เลี้ยวตั้งแต่วิ่งตรงครั้งก่อน)
 uint32_t lastStraightMs = 0;
 float    headingRef = 0, steerCorr = 0;
 
@@ -333,6 +355,8 @@ void i2cScan() {
   Serial.println(n ? "" : " ไม่เจออะไรเลย → เช็กสาย SDA=GPIO8 SCL=GPIO9 VCC=3V3 GND");
 }
 
+void calLog(const char* fmt, ...);   // ประกาศล่วงหน้า (ตัวจริงอยู่ส่วน calibration)
+
 bool mpuReadRaw() {
   if (!mpuOk) return false;
   Wire.beginTransmission(mpuAddr);
@@ -355,23 +379,37 @@ bool mpuReadRaw() {
   int16_t r[7];
   for (int i = 0; i < 7; i++) r[i] = (int16_t)((b[2 * i] << 8) | b[2 * i + 1]);
   axG = r[0] / 4096.0f; ayG = r[1] / 4096.0f; azG = r[2] / 4096.0f;   // ±8g
-  gzRaw = r[6] / 65.5f;                                               // ±500 dps
+  gxAxis = r[4] / 65.5f; gyAxis = r[5] / 65.5f; gzAxis = r[6] / 65.5f;   // ±500 dps
+  // อัตราหมุนรอบแกนแนวดิ่ง: ถ้า MPU ติดเอียง θ ใช้แค่ gz จะวัดมุมได้ cos θ เท่า (สี่เหลี่ยมไม่ 90°)
+  float n0 = sqrtf(ax0 * ax0 + ay0 * ay0 + az0 * az0);
+  if (n0 > 0.5f) {
+    float sgn = az0 >= 0 ? 1.0f : -1.0f;               // คงเครื่องหมายเดิมของ gz (yawSign calibrate ไว้กับ gz)
+    gzRaw = sgn * ((gxAxis - gxBias) * ax0 + (gyAxis - gyBias) * ay0 + (gzAxis - gzAxisBias) * az0) / n0 + gzBias;
+  } else {
+    gzRaw = gzAxis;
+  }
   return true;
 }
 
 void calibrateGyroBias() {
-  float sz = 0, sx = 0, sy = 0, sa = 0, mn = 1e9, mx = -1e9;
+  float sz = 0, sgx = 0, sgy = 0, sx = 0, sy = 0, sa = 0, mn = 1e9, mx = -1e9;
   int n = 0;
   for (int i = 0; i < 200; i++) {
     if (mpuReadRaw()) {
-      sz += gzRaw; sx += axG; sy += ayG; sa += azG; n++;
-      mn = min(mn, gzRaw); mx = max(mx, gzRaw);
+      sz += gzAxis; sgx += gxAxis; sgy += gyAxis; sx += axG; sy += ayG; sa += azG; n++;
+      mn = min(mn, gzAxis); mx = max(mx, gzAxis);
     }
     delay(5);
   }
   if (!n) return;
-  gzBias = sz / n; ax0 = sx / n; ay0 = sy / n; az0 = sa / n;
+  gxBias = sgx / n; gyBias = sgy / n; gzAxisBias = sz / n;
+  gzBias = gzAxisBias;                    // gzRaw - gzBias = อัตราหมุนแนวดิ่งที่หัก bias แล้ว
+  ax0 = sx / n; ay0 = sy / n; az0 = sa / n;
   axF = ax0; ayF = ay0; azF = az0;
+  float n0 = sqrtf(ax0 * ax0 + ay0 * ay0 + az0 * az0);
+  if (n0 > 0.5f)
+    calLog("MPU up=(%.2f,%.2f,%.2f) mount tilt %.1f deg, gyro bias x%.2f y%.2f z%.2f", ax0 / n0, ay0 / n0, az0 / n0,
+           acosf(fabs(az0) / n0) * 180 / PI, gxBias, gyBias, gzAxisBias);
   Serial.printf("gyro bias %.2f dps (แกว่ง %.1f)%s\n", gzBias, mx - mn,
                 (mx - mn) > 8 ? "  !! รถขยับระหว่างวัด ลองใหม่" : "");
 }
@@ -430,6 +468,15 @@ void updateOrientation() {
   else if (tiltDeg >= TILT_WARN_DEG || (alertLevel >= 1 && tiltDeg >= TILT_CLEAR_DEG)) { level = 1; type = "tilt"; }
   else                                   { level = 0; type = "ok"; }
 
+  // ระดับ 2 (ล็อกมอเตอร์) ต้องเห็นค้าง ≥ 300 ms: คว่ำ/เอียงจริงค้างนานกว่านั้นเสมอ ส่วนค่าเพี้ยนชั่วขณะไม่ค้าง
+  if (level == 2) {
+    if (!dangerSinceMs) dangerSinceMs = millis();
+    uint32_t hold = fabs(appliedV) > 0.05f || turnActive ? DANGER_HOLD_MOVING_MS : DANGER_HOLD_MS;
+    if (alertLevel < 2 && millis() - dangerSinceMs < hold) { level = 1; type = "tilt"; }
+  } else {
+    dangerSinceMs = 0;
+  }
+
   if (level != alertLevel || strcmp(type, alertType) != 0) {
     if (level > alertLevel) horn(level == 2 ? 800 : 120);  // แจ้งเตือนผู้ใช้ด้วยแตรตอนอาการแย่ลง
     alertLevel = level;
@@ -449,11 +496,17 @@ bool mpuRead() {
   bool accelOk = g > 0.3f && g < 4.0f;
   if (!accelOk) mpuErrZero++;
   if (fabs(gzRaw) > 450.0f) { mpuErrN++; return false; }  // gyro เพี้ยน (รถคันนี้หมุนไม่ถึง 150 dps)
-  if (accelOk) {
-    if (fabs(g - 1.0f) > 1.5f) crashUntilMs = millis() + 1000;
-    const float a = 0.15f;                               // low-pass ไม่ให้แรงสั่นตอนวิ่งทำให้เตือนมั่ว
+  // ทดสอบ 2 ธ.ค.: ระหว่างหมุนเร็ว (กลับรถ/โค้ง) accel อ่าน roll ค้าง ~60° ทั้งที่รถอยู่บนพื้น → เคยล็อกมอเตอร์กลางท่า
+  // หมุนบนพื้นราบไม่ทำให้รถเอียง → ช่วงหมุนเร็วใช้ท่าทางล่าสุดก่อนหมุน ไม่อัปเดตจาก accel
+  bool spinningFast = fabs(gzRaw - gzBias) > 25.0f;    // โค้งเลข 8 หมุน 50–100 dps ก็ต้องนับ
+  if (accelOk && !spinningFast) {
+    // ทดสอบ 2 ธ.ค.: ตอนหมุนเร็ว accel มีเฟรมกระชากเดี่ยวๆ → เคยนับเป็นชน ล็อกมอเตอร์กลางท่า
+    crashFrames = fabs(g - 1.0f) > 1.5f ? (crashFrames < 255 ? crashFrames + 1 : 255) : 0;
+    if (crashFrames >= 3) crashUntilMs = millis() + 1000;
+    const float a = 0.05f;                               // low-pass ~200 ms (0.15 ไวไป แรงสั่นตอนหมุนทำให้ tilt เพี้ยน 60°)
     axF += a * (axG - axF); ayF += a * (ayG - ayF); azF += a * (azG - azF);
   }
+  if (spinningFast) crashFrames = 0;
   gyroTurn = yawSign * (gzRaw - gzBias);
   uint32_t nowUs = micros();
   float dt = lastGyroUs ? (nowUs - lastGyroUs) / 1e6f : 0;
@@ -505,9 +558,9 @@ float speedEstimate(float v) {           // cm/s จากตาราง calibr
 void publishStatus() {
   if (!netWritable()) { statusDirty = true; return; }   // ส่งทีหลัง (ไม่รอ)
   statusDirty = false;
-  char buf[112];
-  snprintf(buf, sizeof(buf), "{\"state\":\"online\",\"brake\":%d,\"cal\":%d,\"mode\":\"%s\"}",
-           braking, calibrated, mode.c_str());
+  char buf[192];
+  snprintf(buf, sizeof(buf), "{\"state\":\"online\",\"brake\":%d,\"cal\":%d,\"paused\":%d,\"mode\":\"%s\",\"man\":\"%s\"}",
+           braking, calibrated, carPaused() ? 1 : 0, mode.c_str(), manStatus.c_str());
   mqtt.publish("car/status", buf, true);
 }
 
@@ -539,8 +592,16 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
   if (bad) return;
 
   if (!strcmp(topic, "car/limit")) {
+    bool wasPaused = carPaused();
     speedLimit = constrain(doc["scale"] | 1.0f, 0.0f, 1.0f);
     Serial.printf("speed limit %.0f%%\n", speedLimit * 100);
+    if (carPaused() != wasPaused) {
+      statusDirty = true;                            // แจ้ง car/status "paused"
+      if (carPaused()) {
+        if (calibrating) calAbort = true;            // calibrate ที่กำลังหมุนล้อ → หยุด
+        if (scanActive) { scanActive = false; servoWrite(90); }
+      }
+    }
     return;
   }
 
@@ -559,6 +620,7 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
   }
   cmdV     = doc["v"] | 0.0f;
   cmdSteer = doc["steer"] | 0.0f;
+  cmdManName = (const char*)(doc["name"] | "");
   lastCmdMs = millis();
 
   uint32_t gap = lastCmdMs - netLastRxMs;
@@ -570,7 +632,7 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
   netRxN++;
   netWdTripped = false;
 
-  if (newMode == "scan" && mode != "scan") startScan();
+  if (newMode == "scan" && mode != "scan" && !carPaused()) startScan();
   if (newMode != "scan" && scanActive && newMode != "stop") {
     scanActive = false;
     servoWrite(90);
@@ -925,6 +987,10 @@ void runWheelTest() {
 void handleCalRequest() {
   String r = calRequest;
   calRequest = "";
+  if (carPaused() && r != "gyro" && r != "reset") {      // ต้องหมุนล้อ → ไม่ทำตอนหยุดชั่วคราว
+    publishCalResult(false, "paused (encoder button)", 0, 0, 0);
+    return;
+  }
   if (r == "wheels") {
     runWheelTest();
   } else if (r == "gyro") {
@@ -974,6 +1040,114 @@ void motorTestLoop() {
   Serial.println("spin left");  drive(0, -0.6); delay(800);
   Serial.println("spin right"); drive(0, 0.6);  delay(800);
   stopMotors(); delay(3000);
+}
+
+// ---- Maneuvers: กลับรถ 180° / สี่เหลี่ยม / เลข 8 ------------------------------------------------
+// รถทำเองด้วย gyro (มุมแม่นกว่าสั่งทีละจังหวะผ่าน WiFi) ตราบที่ยังได้ car/cmd mode "maneuver" ต่อเนื่อง
+// เบรกอัตโนมัติ, ล็อกเมื่อเอียง, gyro หาย, cmd หาย > 3 s หรือ mode เปลี่ยน → หยุดทันที
+enum SegType : uint8_t { SEG_TURN, SEG_STRAIGHT, SEG_ARC };
+struct Seg { SegType t; float a; };      // TURN: องศา (+ = ทาง steer +), STRAIGHT: ms, ARC: องศาบนโค้ง
+const Seg MAN_UTURN[]  = {{SEG_TURN, -180}};
+const Seg MAN_SQUARE[] = {{SEG_STRAIGHT, 1500}, {SEG_TURN, 90}, {SEG_STRAIGHT, 1500}, {SEG_TURN, 90},
+                          {SEG_STRAIGHT, 1500}, {SEG_TURN, 90}, {SEG_STRAIGHT, 1500}, {SEG_TURN, 90}};
+const Seg MAN_EIGHT[]  = {{SEG_ARC, 360}, {SEG_ARC, -360}};
+const float    MAN_V          = 0.35f;   // ความเร็วช่วงวิ่งตรง/โค้ง
+const float    MAN_ARC_DPS    = 70.0f;   // เลข 8: อัตราหมุนบนโค้ง → รัศมี ~25–30 cm
+const float    MAN_TURN_FAST  = 0.45f;   // หมุนอยู่กับที่ "ความเร็วปกติ" (สองล้อสวนกัน)
+const float    MAN_TURN_SLOW  = 0.30f;   // ใกล้ถึงมุมแล้วลดแรง กันเลย
+const float    MAN_TURN_TOL   = 2.0f;    // deg (เดิม 5 → มุมสี่เหลี่ยมเพี้ยนได้ ±5° ต่อมุม)
+const float    MAN_STOP_LEAD_S = 0.12f;  // เบรกก่อนถึงมุม = อัตราหมุนตอนนั้น × 0.12 s (วัดได้: 120 dps เลย ~15°)
+const float    MAN_BRAKE_CM   = 30.0f;   // ระหว่างทำท่า (วิ่งช้า โค้งกวาดผ่านผนังบ่อย) เบรกที่ 30 cm
+const uint32_t MAN_SEG_TIMEOUT_MS = 8000, MAN_TIMEOUT_MS = 45000, MAN_PAUSE_MAX_MS = 3000;
+
+const Seg* manSegs = nullptr;
+uint8_t  manN = 0, manIdx = 0;
+String   manName = "";
+bool     manActive = false, manSession = false;
+float    manSegRef = 0, manArcRef = 0;
+uint32_t manStartMs = 0, manSegMs = 0, manSettleMs = 0, manPausedAt = 0, manPrevUs = 0;
+
+void maneuverEnd(const char* outcome) {
+  manActive = false;
+  manStatus = String(outcome) + ":" + manName;
+  statusDirty = true;
+  calLog("MAN %s", manStatus.c_str());
+}
+
+bool maneuverStart(const String& name, uint32_t now) {
+  if (name == "uturn")       { manSegs = MAN_UTURN;  manN = sizeof(MAN_UTURN) / sizeof(Seg); }
+  else if (name == "square") { manSegs = MAN_SQUARE; manN = sizeof(MAN_SQUARE) / sizeof(Seg); }
+  else if (name == "eight")  { manSegs = MAN_EIGHT;  manN = sizeof(MAN_EIGHT) / sizeof(Seg); }
+  else return false;
+  manName = name; manIdx = 0; manActive = true; manSession = true;
+  manSegRef = heading; manArcRef = 0;
+  manStartMs = manSegMs = now; manSettleMs = 0; manPausedAt = 0; manPrevUs = 0;
+  manStatus = "running:" + name;
+  statusDirty = true;
+  calLog("MAN start %s", name.c_str());
+  return true;
+}
+
+void maneuverNext(float newRef, uint32_t now) {
+  manIdx++; manSegRef = newRef; manArcRef = 0; manSegMs = now; manSettleMs = 0;
+}
+
+// คืน v / steer / สองล้อสวนกัน สำหรับรอบนี้ ; false = จบหรือยกเลิกแล้ว (หยุด)
+bool maneuverStep(uint32_t now, bool gyroOk, float& v, float& st, bool& both) {
+  v = 0; st = 0; both = false;
+  if (!manActive) return false;
+  if (!gyroOk)                               { maneuverEnd("aborted"); return false; }
+  if (now - manStartMs > MAN_TIMEOUT_MS)     { maneuverEnd("timeout"); return false; }
+  if (manIdx >= manN)                        { maneuverEnd("done");    return false; }
+  if (now - manSegMs > MAN_SEG_TIMEOUT_MS)   { maneuverEnd("timeout"); return false; }
+  const Seg& sg = manSegs[manIdx];
+  float tps = constrain(turnPerSteer, 60.0f, 400.0f);
+  uint32_t nowUs = micros();
+  float dt = manPrevUs ? (nowUs - manPrevUs) / 1e6f : 0;
+  manPrevUs = nowUs;
+  if (dt > 0.1f) dt = 0;
+
+  if (sg.t == SEG_TURN) {                    // หมุนอยู่กับที่ไปมุมเป้า เบรกล่วงหน้า แล้วนิ่ง 200 ms
+    float target = manSegRef + sg.a;
+    float err = heading - target;             // + = เลยไปทาง steer +
+    bool toward = (err < 0 && gyroTurn > 0) || (err > 0 && gyroTurn < 0);
+    float remaining = fabs(err) - (toward ? fabs(gyroTurn) * MAN_STOP_LEAD_S : 0);
+    // หมุนวนแก้ไม่จบนาน > 3 s แต่ใกล้แล้ว (±5°) → รับ (กันแกว่งไปมาไม่สิ้นสุด)
+    float tol = now - manSegMs > 3000 ? 5.0f : MAN_TURN_TOL;
+    if (remaining > tol) {
+      manSettleMs = 0;
+      if (fabs(gyroTurn) < 5.0f) {                     // ยังไม่หมุน (แบตอ่อน) → เพิ่มแรงทีละนิด
+        if (now - pivotBoostMs >= 150) { pivotBoost = min(pivotBoost + 0.05f, 0.30f); pivotBoostMs = now; }
+      } else {
+        pivotBoostMs = now;
+      }
+      float eff = (fabs(err) > 30 ? MAN_TURN_FAST : MAN_TURN_SLOW) + pivotBoost;
+      st = err < 0 ? eff : -eff;
+      both = true;
+    } else if (fabs(err) <= tol && fabs(gyroTurn) < 8) {
+      if (!manSettleMs) manSettleMs = now;
+      if (now - manSettleMs >= 200) maneuverNext(target, now);
+    } else {
+      manSettleMs = 0;                        // เบรกรอให้หยุดหมุนก่อน แล้วค่อยดูว่าต้องแก้อีกไหม
+    }
+  } else if (sg.t == SEG_STRAIGHT) {         // วิ่งตรงตามทิศของด้าน (heading hold)
+    v = MAN_V;
+    float err = heading - manSegRef;
+    float lim = HH_MAX_FRAC * v;
+    st = constrain(-(HH_KP * gyroTurn + HH_KI * err) / tps, -lim, lim);
+    if (now - manSegMs >= (uint32_t)sg.a) maneuverNext(manSegRef, now);
+  } else {                                    // SEG_ARC: วิ่งโค้งด้วยอัตราหมุนคงที่จนครบมุม
+    v = MAN_V;
+    float rate = sg.a > 0 ? MAN_ARC_DPS : -MAN_ARC_DPS;
+    manArcRef += rate * dt;
+    if (fabs(manArcRef) > fabs(sg.a)) manArcRef = sg.a;
+    float err = constrain(heading - (manSegRef + manArcRef), -15.0f, 15.0f);
+    st = constrain((rate - HH_KP * (gyroTurn - rate) - HH_KI * err) / tps, -v, v);
+    if ((heading - manSegRef) * (sg.a > 0 ? 1 : -1) >= fabs(sg.a) - 4) maneuverNext(manSegRef + sg.a, now);
+  }
+  v *= speedLimit;                            // rotary encoder บน Pi
+  if (speedLimit < 0.05f) { v = 0; st = 0; }  // กดปุ่ม encoder = หยุดชั่วคราว
+  return true;
 }
 
 // ---- Safety task: แยกจาก loop() ------------------------------------------------------------
@@ -1084,15 +1258,47 @@ void loop() {
   if (now - lastCmdMs > CMD_TIMEOUT_MS || mode == "stop") { v = 0; steer = 0; steering = false; }
   if (mode == "reverse" && v > 0) v = -v;
   v *= speedLimit;                                    // rotary encoder บน Pi
+  if (carPaused()) { v = 0; steer = 0; steering = false; }   // หยุดชั่วคราว: เลี้ยว/หมุนอยู่กับที่ก็ไม่ได้
 
   // รถเอียงหนัก/คว่ำ/ชน → ล็อกมอเตอร์จนกว่าจะกลับมาปกติ
   if (alertLevel >= 2) { v = 0; steer = 0; steering = false; }
 
+  // gyro ต้องสดเท่านั้น ไม่งั้นปิด heading hold (วิ่งแบบ trim อย่างเดียว)
+  // ลบแบบมีเครื่องหมาย: mpuRead() ในรอบนี้ตั้ง mpuGoodMs หลัง now ได้ 1–2 ms → unsigned จะ underflow เป็น "ไม่สด"
+  bool gyroValid = mpuOk && (int32_t)(now - mpuGoodMs) < 60;
+
+  // ท่าอัตโนมัติ (car/cmd mode "maneuver")
+  bool inMan = false, manBoth = false;
+  float manSteer = 0;
+  if (mode == "maneuver" && (alertLevel >= 2 || carPaused())) {
+    // ล็อกเพราะเอียง/หยุดชั่วคราว: จบท่า ไม่เริ่มใหม่จนกว่า controller เปลี่ยน mode (สั่งท่าใหม่)
+    if (manActive) maneuverEnd(carPaused() ? "paused" : "aborted");
+    else if (!manSession) { manName = cmdManName; maneuverEnd(carPaused() ? "paused" : "aborted"); }  // แจ้ง controller ให้เลิกรอ
+    manSession = true;
+  } else if (mode == "maneuver") {
+    if (!manSession) maneuverStart(cmdManName, now);   // ครั้งเดียวต่อช่วงที่สั่ง maneuver ต่อเนื่อง
+    if (manActive) {
+      if ((int32_t)(now - lastCmdMs) > (int32_t)CMD_TIMEOUT_MS) {   // heartbeat หาย: หยุดรอ ไม่ทิ้งท่า
+        if (!manPausedAt) manPausedAt = now;
+        if (now - manPausedAt > MAN_PAUSE_MAX_MS) maneuverEnd("aborted");
+        manPrevUs = 0;
+      } else {
+        if (manPausedAt) { manSegMs += now - manPausedAt; manStartMs += now - manPausedAt; manPausedAt = 0; }
+        inMan = maneuverStep(now, gyroValid, v, manSteer, manBoth);
+        steering = false;
+      }
+    }
+  } else {
+    if (manActive) maneuverEnd("aborted");
+    manSession = false;
+  }
+
   // auto-brake (เดินหน้าเท่านั้น) + แตรสั้นตอนเริ่มเบรก
   // ระยะเบรกตามความเร็ว: 30+80v → v=0.3: 54, v=0.5: 70, v=1: 110 cm (ขับจริงด้วย TUI v สูงถึง 1.0 ยังชน) ; เบรกแล้วต้องห่างเกินอีก 8 cm ถึงปล่อย (กันกระตุก)
-  float brakeCm = BRAKE_CM + 10.0f + 80.0f * fabs(v) + (braking ? 8.0f : 0.0f);
+  float brakeCm = (inMan ? MAN_BRAKE_CM : BRAKE_CM + 10.0f + 80.0f * fabs(v)) + (braking ? 8.0f : 0.0f);
   bool shouldBrake = (v > 0 && distCm < brakeCm);
   if (shouldBrake) v = 0;
+  if (shouldBrake && inMan) { maneuverEnd("blocked"); inMan = false; manSteer = 0; manBoth = false; }
   if (shouldBrake != braking) {
     braking = shouldBrake;
     if (braking) horn(150);
@@ -1100,8 +1306,10 @@ void loop() {
   }
 
   // heading hold: steer = 0 → ใช้ gyro ดึงให้วิ่งตรง
-  bool gyroValid = mpuOk && now - mpuGoodMs < 60;   // gyro ต้องสดเท่านั้น ไม่งั้นปิด heading hold (วิ่งแบบ trim อย่างเดียว)
-  bool straight = HEADING_HOLD && calibrated && gyroValid && !steering && fabs(v) > 0.1f;
+  bool straight = !inMan && HEADING_HOLD && calibrated && gyroValid && !steering && fabs(v) > 0.1f;
+  bool turning  = !inMan && HEADING_HOLD && calibrated && gyroValid && steering;
+  bool spinBoth = false;                              // เลี้ยวอยู่กับที่แบบคุมอัตรา: สองล้อสวนกัน (แรงพอที่ effort ต่ำ)
+  if (!turning) turnActive = false;
   if (straight) {
     // เดินหน้า/ถอย/หยุด สลับกันโดยไม่เลี้ยว → ใช้ทิศเดิม รถกลับมาแนวเดิม ไม่เบี้ยวสะสมทีละรอบ
     if (!holding) {
@@ -1120,18 +1328,56 @@ void loop() {
       calLog("SPIN GUARD: heading off %.0f deg while driving straight (v=%.2f) -> stop", err, v);
       refValid = false; holding = false; steerCorr = 0;
     }
+  } else if (turning) {
+    // เลี้ยวด้วยอัตราคงที่: เลื่อนทิศเป้าหมายไปทีละนิด (rate deg/s) แล้วให้ gyro ดึงหัวรถตาม
+    holding = false;
+    refValid = false;                                  // เลิกเลี้ยวแล้ววิ่งตรงจากทิศใหม่
+    uint32_t nowUs = micros();
+    if (!turnActive) { turnActive = true; headingRef = heading; turnPrevUs = nowUs; }
+    float dt = (nowUs - turnPrevUs) / 1e6f;
+    turnPrevUs = nowUs;
+    if (dt > 0.1f) dt = 0;
+    float rate = constrain(cmdSteer, -1.0f, 1.0f) * MAX_TURN_DPS;
+    headingRef += rate * dt;
+    float err = heading - headingRef;                 // − = หัวรถยังตามไม่ทัน (เลี้ยวขวา)
+    float lead = fabs(v) > 0.1f ? 10.0f : 3.0f;       // ล้อตามไม่ทัน → ไม่สะสมเป้าหนีไปไกล
+    if (err >  lead) { headingRef = heading - lead; err =  lead; }
+    if (err < -lead) { headingRef = heading + lead; err = -lead; }
+    float tps = constrain(turnPerSteer, 60.0f, 400.0f);
+    steer = 0;                                        // ไม่ใช้ steer ดิบ ใช้ค่าที่คุมแล้วแทน
+    if (fabs(v) > 0.1f) {
+      float lim = HH_MAX_FRAC * fabs(v);
+      steerCorr = constrain((rate - HH_KP * (gyroTurn - rate) - HH_KI * err) / tps, -lim, lim);
+    } else {
+      // เลี้ยวอยู่กับที่: หมุนเป็นจังหวะเมื่อหัวรถตามเป้าไม่ทันเกิน deadband
+      // แบตอ่อนลง 0.30 อาจไม่พอให้ล้อหมุน (ทดสอบ 2 ธ.ค. 01:00) → ล้อยังไม่ขยับ เพิ่มแรงทีละ 0.05 ทุก 150 ms
+      if (fabs(err) > PIVOT_DEADBAND) {
+        if (fabs(gyroTurn) < 5.0f) {
+          if (now - pivotBoostMs >= 150) { pivotBoost = min(pivotBoost + 0.05f, 0.30f); pivotBoostMs = now; }
+        } else {
+          pivotBoostMs = now;                          // หมุนแล้ว: คงแรงเดิมไว้ (ไม่ลด กันกระตุก)
+        }
+        float eff = PIVOT_EFFORT + pivotBoost;
+        steerCorr = err < 0 ? eff : -eff;
+      } else {
+        steerCorr = 0;
+        if (pivotBoost > 0 && now - pivotBoostMs >= 1000) pivotBoost = max(0.0f, pivotBoost - 0.05f);  // ค่อยๆ คืน
+      }
+      spinBoth = true;
+    }
   } else {
     holding = false;
     steerCorr = 0;
     if (steering || alertLevel >= 2 || !gyroValid) refValid = false;   // เลี้ยวเอง/รถเอียง/gyro หาย → ทิศใหม่
   }
+  if (inMan) { holding = false; refValid = false; steer = 0; steerCorr = manSteer; spinBoth = manBoth; }
   if (now < spinStopUntil) { v = 0; steer = 0; steerCorr = 0; }
   // รถเบี้ยวเพราะล้อไม่เท่ากัน: ถอยหลังจะเบี้ยวกลับทิศ → offset ต้องกลับเครื่องหมายด้วย
   float ff = (calibrated && fabs(v) > 0.05f) ? (v > 0 ? steerOffset : -steerOffset) : 0;
   float steerOut = steer + steerCorr + ff;
 
   appliedV = v;
-  loopStage = 8; drive(v, steerOut);
+  loopStage = 8; drive(v, steerOut, !spinBoth);
 
   if (mqtt.connected() && now - lastSensorsMs >= 200) {   // 5 Hz
     lastSensorsMs = now;

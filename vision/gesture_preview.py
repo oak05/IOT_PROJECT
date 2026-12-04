@@ -14,11 +14,13 @@ import numpy as np
 if __package__:
     from .gesture_control import (AUTO_FORWARD_APPROACH, AUTO_FORWARD_POSE, AUTO_FORWARD_SPEED_DOWN,
                                   AUTO_FORWARD_SPEED_UP, AutoForward, Axis, CONTROL_MODES, HandPose,
-                                  IMMEDIATE_STOP_LABELS, PreviewController, STOP, VEHICLES)
+                                  HANDS_TOGETHER_POSE, IMMEDIATE_STOP_LABELS, MANEUVER_LABELS, MANEUVER_MIN_SCORE,
+                                  PreviewController, STOP, VEHICLES)
 else:
     from gesture_control import (AUTO_FORWARD_APPROACH, AUTO_FORWARD_POSE, AUTO_FORWARD_SPEED_DOWN,
                                  AUTO_FORWARD_SPEED_UP, AutoForward, Axis, CONTROL_MODES, HandPose,
-                                 IMMEDIATE_STOP_LABELS, PreviewController, STOP, VEHICLES)
+                                 HANDS_TOGETHER_POSE, IMMEDIATE_STOP_LABELS, MANEUVER_LABELS, MANEUVER_MIN_SCORE,
+                                 PreviewController, STOP, VEHICLES)
 
 
 MIN_HANDEDNESS_SCORE = 0.80
@@ -178,11 +180,46 @@ def two_fingers_extended(fingers):
                for straightness, reach in folded)
 
 
+# Palm centres closer than this many palm lengths count as "hands together".
+HANDS_TOGETHER_RATIO = 1.3
+
+
+def hands_together(result, scale):
+    """Two hands side by side or palms pressed together in front of the camera."""
+    hands = [point_array(hand) * scale for hand in result.hand_landmarks[:2]]
+    centres = [hand[[0, 5, 9, 13, 17], :2].mean(axis=0) for hand in hands]
+    palm = np.mean([np.linalg.norm(hand[9, :2] - hand[0, :2]) for hand in hands])
+    return palm > 1e-6 and np.linalg.norm(centres[0] - centres[1]) < HANDS_TOGETHER_RATIO * palm
+
+
+def maneuver_pose(result, image, world, scale, fingers):
+    """MediaPipe's canned Thumb_Down / Pointing_Up / ILoveYou, kept only when the finger shape agrees.
+
+    The recognizer alone sometimes calls a fist Thumb_Down; a fist must stop the car, never start a U-turn.
+    """
+    if not result.gestures or not result.gestures[0]:
+        return None
+    top = result.gestures[0][0]
+    if top.category_name not in MANEUVER_LABELS or top.score < MANEUVER_MIN_SCORE:
+        return None
+    extended = [straightness >= 0.84 and reach >= 1.25 for straightness, reach in fingers]  # index..pinky
+    folded = [reach <= 1.18 for _, reach in fingers]
+    if top.category_name == "Thumb_Down":
+        shape = (all(folded) and thumb_direction(image, scale)[1] >= 0.6
+                 and thumb_extended(image, world, scale, np.array([0.0, 1.0])))
+    elif top.category_name == "Pointing_Up":
+        shape = extended[0] and all(folded[1:])
+    else:  # ILoveYou: index and pinky up, middle and ring down
+        shape = extended[0] and extended[3] and folded[1] and folded[2]
+    return HandPose(top.category_name) if shape else None
+
+
 def detect_pose(result, scale):
     if not result.hand_landmarks:
         return HandPose("No hand")
     if len(result.hand_landmarks) > 1:
-        return HandPose("Multiple hands")
+        # Held ~1 s toggles auto-forward in the controller (run it with --auto-forward).
+        return HandPose(HANDS_TOGETHER_POSE if hands_together(result, scale) else "Multiple hands")
     if not result.hand_world_landmarks:
         return HandPose("Unrecognized")
 
@@ -201,6 +238,9 @@ def detect_pose(result, scale):
         return steered_pose(pose.label, (tuple(map(float, wrist)), tuple(map(float, fingertips))),
                             angle if abs(angle) <= 95 else None,
                             STRAIGHT_DEGREES, FULL_STEER_DEGREES, "back_of_hand")
+    maneuver = maneuver_pose(result, image, world, scale, fingers)
+    if maneuver:
+        return maneuver
     if all(reach <= 1.12 for _, reach in fingers):
         return HandPose("Closed_Fist")
     if not two_fingers_extended(fingers):

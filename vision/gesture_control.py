@@ -27,11 +27,61 @@ class HandPose:
 # Share of its speed a tuk-tuk on a curve keeps at full steer. 0 would stop it to pivot on the spot.
 ARC_FULL_STEER_SPEED = 0.40
 AUTO_FORWARD_POSE = "Thumbs together"
+# Gesture mode: both hands held side by side / palms together. Same hold-to-toggle as the wheel's thumbs.
+HANDS_TOGETHER_POSE = "Hands together"
+AUTO_FORWARD_POSES = {AUTO_FORWARD_POSE, HANDS_TOGETHER_POSE}
 AUTO_FORWARD_APPROACH = "Thumbs approaching"
 AUTO_FORWARD_SPEED_UP = "Speed up thumb"
 AUTO_FORWARD_SPEED_DOWN = "Slow down thumb"
 AUTO_FORWARD_CANCEL = "Auto forward canceled"
 IMMEDIATE_STOP_LABELS = {"Closed_Fist", "Palm facing camera", "Gojo pose", AUTO_FORWARD_CANCEL}
+
+# Gestures that start a maneuver the ESP32 runs on its own with the gyro (car/cmd mode "maneuver").
+# Labels are MediaPipe's canned gesture names, double-checked against finger shape in gesture_preview.
+MANEUVER_LABELS = {"Thumb_Down": "uturn", "Pointing_Up": "square", "ILoveYou": "eight"}
+MANEUVER_FRAMES = 8          # consecutive frames (~0.4 s) before a maneuver starts, so a passing pose cannot
+MANEUVER_MIN_SCORE = 0.65    # MediaPipe gesture score needed
+# Longest a maneuver may run before the controller gives up waiting for the car to report it finished.
+MANEUVER_TIMEOUT = {"uturn": 10.0, "square": 30.0, "eight": 35.0}
+
+
+class ManeuverLatch:
+    """Start a maneuver on a held gesture and keep it running after the hand drops.
+
+    It ends when the car reports done/aborted, on a stop pose (fist or open palm), or on timeout.
+    The same gesture must be released before it can start again.
+    """
+
+    def __init__(self):
+        self.active = None
+        self.started = 0.0
+        self.candidate = None
+        self.frames = 0
+        self.need_release = False
+
+    def finish(self):
+        self.active = None
+        self.frames = 0
+
+    def update(self, label, now):
+        if self.active:
+            if label in IMMEDIATE_STOP_LABELS or now - self.started > MANEUVER_TIMEOUT[self.active]:
+                self.finish()
+                return None
+            return self.active
+        name = MANEUVER_LABELS.get(label)
+        if not name:
+            self.candidate, self.frames, self.need_release = None, 0, False
+            return None
+        if self.need_release:
+            return None
+        if name != self.candidate:
+            self.candidate, self.frames = name, 0
+        self.frames += 1
+        if self.frames < MANEUVER_FRAMES:
+            return None
+        self.active, self.started, self.need_release, self.frames = name, now, True, 0
+        return name
 AUTO_FORWARD_SPEED = 0.28
 AUTO_FORWARD_SPEED_LIMITS = (0.18, 0.48)
 AUTO_FORWARD_SPEED_STEP = 0.05
@@ -114,7 +164,7 @@ class AutoForward:
                 self.reset(require_release=True)
             return STOP
 
-        if pose.label != AUTO_FORWARD_POSE:
+        if pose.label not in AUTO_FORWARD_POSES:
             if self.released is None:
                 self.released = now
             if now - self.released >= AUTO_FORWARD_RELEASE:
